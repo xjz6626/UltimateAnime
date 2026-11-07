@@ -10,15 +10,15 @@
       <article v-for="task in tasks" :key="task.id" class="rounded-lg border border-gray-700 bg-gray-800 p-4">
         <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold">{{ task.name }} · 第 {{ task.ep_sort }} 集</h2><span :class="task.state === 'failed' ? 'text-red-300' : 'text-pink-300'">{{ states[task.state] || task.state }}</span></div>
         <progress v-if="task.state === 'downloading'" :value="task.progress" max="100" class="my-3 w-full accent-pink-500" :aria-label="`第 ${task.ep_sort} 集下载进度`"></progress>
-        <p v-if="task.state === 'downloading'" class="text-sm text-gray-300">{{ task.progress.toFixed(1) }}%</p>
+        <p v-if="task.state === 'downloading'" class="text-sm text-gray-300">{{ task.progress.toFixed(1) }}% · {{ formatSpeed(task.bytes_per_second) }}</p>
         <p v-if="['paused', 'interrupted'].includes(task.state)" class="mt-2 text-sm text-gray-300">上次进度 {{ task.progress.toFixed(1) }}%，继续时将校验已完成的分块。</p>
         <p v-if="task.state === 'cloud_pending'" class="mt-2 text-sm text-gray-400">正在跟踪已有云端任务，无需重复提交。</p>
-        <p class="mt-2 text-sm text-gray-400">弹幕：{{ danmakuStates[task.danmaku_state] || '等待视频任务' }}</p>
+        <p v-if="task.state !== 'removed'" class="mt-2 text-sm text-gray-400">弹幕：{{ danmakuStates[task.danmaku_state] || '等待视频任务' }}<span v-if="task.danmaku_state === 'ready' && task.danmaku_count > 0"> · 已下载 {{ task.danmaku_count }} 条</span></p>
         <p v-if="task.error" class="mt-2 break-words text-sm text-red-300">{{ task.error }}</p>
         <div class="mt-3 flex flex-wrap gap-3">
-          <button v-if="['failed', 'interrupted', 'paused', 'cancelled'].includes(task.state)" @click="control(task, RetryDownload)" :disabled="busy[task.id]" class="rounded bg-pink-700 px-4 py-2 disabled:opacity-50">{{ task.state === 'cancelled' ? '重新下载' : '重试 / 继续' }}</button>
+          <button v-if="['failed', 'interrupted', 'paused', 'cancelled', 'removed'].includes(task.state)" @click="control(task, RetryDownload)" :disabled="busy[task.id]" class="rounded bg-pink-700 px-4 py-2 disabled:opacity-50">{{ ['cancelled', 'removed'].includes(task.state) ? '重新下载' : '重试 / 继续' }}</button>
           <button v-if="['queued', 'cloud_pending', 'downloading'].includes(task.state)" @click="control(task, PauseDownload)" :disabled="busy[task.id]" class="rounded bg-gray-700 px-4 py-2 disabled:opacity-50">暂停</button>
-          <button v-if="!['completed', 'cancelled', 'cancelling'].includes(task.state)" @click="control(task, CancelDownload)" :disabled="busy[task.id]" class="rounded border border-gray-600 px-4 py-2 disabled:opacity-50">取消并清理缓存</button>
+          <button v-if="!['completed', 'removed', 'cancelled', 'cancelling'].includes(task.state)" @click="control(task, CancelDownload)" :disabled="busy[task.id]" class="rounded border border-gray-600 px-4 py-2 disabled:opacity-50">取消并清理缓存</button>
           <button v-if="task.state === 'completed'" @click="refreshDanmaku(task)" :disabled="busy[task.id]" class="rounded bg-gray-700 px-4 py-2 disabled:opacity-50">重新获取弹幕</button>
         </div>
       </article>
@@ -29,7 +29,13 @@
 import { ref, onMounted, onUnmounted } from 'vue';
 import { GetDownloadTasks, RetryDownload, PauseDownload, CancelDownload, RefreshEpisodeDanmaku, EventsOn } from '../api.js';
 const tasks = ref([]), error = ref(''), busy = ref({}), loadError = ref(''), loading = ref(true);
-const states = { queued: '排队中', cloud_pending: '云端准备中', downloading: '下载到本机', completed: '视频已就绪', failed: '失败，可重试', interrupted: '已中断，可继续', pausing: '正在暂停', paused: '已暂停，缓存已保留', cancelling: '正在取消', cancelled: '已取消' };
+function formatSpeed(bytes = 0) {
+  const units = ['B/s', 'KiB/s', 'MiB/s', 'GiB/s'];
+  let unit = 0;
+  while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit++; }
+  return bytes.toFixed(unit ? 1 : 0) + ' ' + units[unit];
+}
+const states = { queued: '排队中', cloud_pending: '云端准备中', downloading: '下载到本机', completed: '视频已就绪', removed: '本地视频已清理', failed: '失败，可重试', interrupted: '已中断，可继续', pausing: '正在暂停', paused: '已暂停，缓存已保留', cancelling: '正在取消', cancelled: '已取消' };
 const danmakuStates = { preparing: '准备中', ready: '已就绪', unavailable: '未获取或已跳过，可重新选择来源', interrupted: '已中断，可随下载继续或在视频就绪后重新获取' };
 let generation = 0, eventVersion = 0, alive = true, timer, stops = [];
 const recentEvents = new Map();

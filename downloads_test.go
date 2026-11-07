@@ -192,3 +192,22 @@ func TestDisabledCurrentAccountCannotCreateNewTask(t *testing.T) {
 		t.Fatal("wrong account state")
 	}
 }
+
+func TestTransferSpeedExcludesResumedBytesAndHandlesStalls(t *testing.T) {
+	var sample transferSample
+	now := time.Now()
+	for _, tc := range []struct {
+		ms          int
+		bytes, rate int64
+		publish     bool
+	}{
+		{0, 9000, 0, true}, {500, 9500, 0, false}, {1000, 9800, 800, true},
+		{2000, 9800, 0, true}, {2100, 9100, 0, false}, {3000, 9400, 300, true},
+		{3500, 10000, 1200, true},
+	} {
+		rate, ok := sample.observe(now.Add(time.Duration(tc.ms)*time.Millisecond), tc.bytes, 10000)
+		if rate != tc.rate || ok != tc.publish {
+			t.Fatalf("at %d: got %d, %t", tc.ms, rate, ok)
+		}
+	}
+}

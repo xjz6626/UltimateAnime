@@ -11,12 +11,9 @@
             <option v-for="ep in picker.episodes" :key="ep.sort" :value="ep.sort">第 {{ ep.sort }} 集 {{ ep.name_cn || ep.name }}</option>
           </select>
         </label>
-        <p class="text-sm text-gray-400">选择提供弹幕的 B 站视频，再确认对应集数或分 P。这里只获取弹幕。</p>
-        <div class="flex flex-wrap gap-2">
-          <button v-for="tab in tabs" :key="tab.kind" @click="kind = tab.kind; search(1)" :disabled="saving" class="rounded px-4 py-2 text-sm" :class="kind === tab.kind ? 'bg-pink-600' : 'bg-gray-800'">{{ tab.label }}</button>
-        </div>
+        <p class="text-sm text-gray-400">搜索 B 站普通视频，再选择提供弹幕的分 P。</p>
         <div class="flex gap-2">
-          <input v-model="keyword" @keyup.enter="search(1)" :disabled="saving" placeholder="番剧名、视频关键词、BV 号或番剧链接" class="min-w-0 flex-1 rounded border border-gray-700 bg-gray-800 px-3 py-2 text-base focus:border-pink-500 focus:outline-none">
+          <input v-model="keyword" @keyup.enter="search(1)" :disabled="saving" placeholder="视频关键词、BV 号或普通视频链接" class="min-w-0 flex-1 rounded border border-gray-700 bg-gray-800 px-3 py-2 text-base focus:border-pink-500 focus:outline-none">
           <button @click="search(1)" :disabled="saving" class="min-h-[44px] rounded bg-pink-600 px-4">搜索</button>
         </div>
         <div v-if="names.length" class="flex flex-wrap gap-2 text-xs text-gray-400">
@@ -29,6 +26,7 @@
         <div v-if="details" class="rounded-lg border border-pink-500/50 bg-gray-800 p-4">
           <button @click="details = null" :disabled="saving || loading" class="mb-3 text-sm text-pink-300">← 返回搜索结果</button>
           <h3 class="mb-2 font-bold">{{ details.title }}</h3>
+          <p v-if="details.danmaku_count != null" class="mb-2 text-xs text-gray-400">全视频 {{ details.danmaku_count }} 条弹幕</p>
           <label class="block text-sm text-gray-300">确认 B 站集数／分 P
             <select v-model.number="cid" :disabled="saving || loading" class="mt-2 w-full rounded border border-gray-600 bg-gray-900 p-3">
               <option :value="0" disabled>请选择对应集数或分 P</option>
@@ -41,7 +39,7 @@
           <p v-if="!loading && !candidates.length && !error" class="py-8 text-center text-gray-400">暂无结果，可换关键词或直接粘贴 B 站链接。</p>
           <button v-for="item in candidates" :key="item.kind + item.id" @click="loadParts(item)" :disabled="saving" class="block w-full rounded-lg border border-gray-700 bg-gray-800 p-4 text-left hover:border-pink-500">
             <h3 class="font-medium">{{ item.title }}</h3>
-            <p class="mt-1 text-xs text-gray-400">{{ item.kind === 'season' ? '番剧' : '普通视频' }} · {{ item.id }} <span v-if="item.author">· {{ item.author }}</span><span v-if="item.episode_count"> · {{ item.episode_count }} 集／P</span></p>
+            <p class="mt-1 text-xs text-gray-400">普通视频 · {{ item.id }} <span v-if="item.danmaku_count != null">· 全视频 {{ item.danmaku_count }} 条弹幕</span> <span v-if="item.author">· {{ item.author }}</span><span v-if="item.episode_count"> · {{ item.episode_count }} 集／P</span></p>
             <p v-if="item.description" class="mt-2 max-h-12 overflow-hidden text-xs text-gray-400">{{ item.description }}</p>
           </button>
           <div class="flex items-center justify-center gap-4 pt-2 text-sm">
@@ -62,11 +60,10 @@
 
 <script setup>
 import { ref, watch, onMounted, onUnmounted } from 'vue';
-import { danmakuPicker as picker, finishDanmakuPicker } from '../composables/useDanmakuPicker';
-import { GetEpisodeDanmakuSource, SearchBilibiliDanmaku, GetBilibiliDanmakuParts, SaveEpisodeDanmakuSource, RefreshEpisodeDanmaku } from '../api';
+import { danmakuPicker as picker, finishDanmakuPicker } from '../composables/useDanmakuPicker.js';
+import { GetEpisodeDanmakuSource, SearchBilibiliDanmaku, GetBilibiliDanmakuParts, SaveEpisodeDanmakuSource, RefreshEpisodeDanmaku } from '../api.js';
 
-const tabs = [{ kind: 'season', label: '番剧' }, { kind: 'video', label: '普通视频' }];
-const keyword = ref(''), kind = ref('season'), names = ref([]), episode = ref(1);
+const keyword = ref(''), names = ref([]), episode = ref(1);
 const candidates = ref([]), details = ref(null), cid = ref(0), page = ref(1);
 const loading = ref(false), saving = ref(false), error = ref('');
 let generation = 0;
@@ -80,7 +77,7 @@ async function search(nextPage = 1) {
   const current = ++generation;
   loading.value = true; error.value = ''; details.value = null; candidates.value = []; page.value = nextPage;
   try {
-    const results = await SearchBilibiliDanmaku(keyword.value, kind.value, nextPage);
+    const results = await SearchBilibiliDanmaku(keyword.value, 'video', nextPage);
     if (current === generation) candidates.value = results || [];
   } catch (err) { if (current === generation) error.value = String(err); }
   finally { if (current === generation) loading.value = false; }
@@ -107,10 +104,9 @@ async function initialize() {
     names.value = [...new Set(context.names.filter(Boolean))];
     keyword.value = names.value[0] || '';
     const choice = context.choice;
-    if (choice.kind === 'season' || choice.kind === 'video') {
-      kind.value = choice.kind;
+    if (choice.kind === 'video') {
       await loadParts(choice, choice.cid);
-    } else { kind.value = 'season'; await search(1); }
+    } else { await search(1); }
   } catch (err) { if (current === generation) error.value = String(err); }
   finally { if (current === generation) loading.value = false; }
 }

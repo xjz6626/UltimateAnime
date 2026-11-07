@@ -1,13 +1,13 @@
 package bilibili
 
 import (
+	"context"
 	"fmt"
 	"html"
 	"math"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 )
 
@@ -67,46 +67,6 @@ func chineseNumber(value string) (int, bool) {
 	return number + digit, true
 }
 
-func chooseSeason(results []searchResult, names []string, year int) (int, error) {
-	wanted := make(map[string]bool)
-	for _, name := range names {
-		if key := normalizedTitle(name); key != "" {
-			wanted[key] = true
-		}
-	}
-	bestID, bestScore, ambiguous := 0, 0, false
-	for _, result := range results {
-		if result.ID <= 0 || (!wanted[normalizedTitle(result.Title)] && !wanted[normalizedTitle(result.Original)]) {
-			continue
-		}
-		score := 100
-		if year > 0 && result.PubTime > 0 {
-			resultYear := time.Unix(result.PubTime, 0).UTC().Year()
-			if resultYear == year {
-				score += 20
-			} else {
-				// Identical titles can also belong to remakes in another year.
-				continue
-			}
-		}
-		if !regionSuffix.MatchString(result.Title) {
-			score++
-		}
-		if score > bestScore {
-			bestID, bestScore, ambiguous = result.ID, score, false
-		} else if score == bestScore && bestID != result.ID {
-			ambiguous = true
-		}
-	}
-	if bestID == 0 {
-		return 0, fmt.Errorf("B 站未找到名称及季度相符的番剧")
-	}
-	if ambiguous {
-		return 0, fmt.Errorf("B 站有多个同名番剧，无法可靠匹配，已跳过弹幕")
-	}
-	return bestID, nil
-}
-
 func (s Season) Episode(sort float64) (Episode, error) {
 	if sort <= 0 || math.IsNaN(sort) || math.IsInf(sort, 0) {
 		return Episode{}, fmt.Errorf("无效的集数")
@@ -130,4 +90,67 @@ func (s Season) Episode(sort float64) (Episode, error) {
 		return Episode{}, fmt.Errorf("B 站番剧 %s 未找到第 %g 集正片", s.Title, sort)
 	}
 	return found, nil
+}
+
+// Match exact series titles (including season) and explicit episode labels.
+// An upload's page index alone does not establish an anime episode number.
+var videoEpisodeSuffix = regexp.MustCompile(`(?i)(?:第\s*(\d+(?:\.\d+)?)\s*[集话話]|(?:EP(?:ISODE)?|E)\s*(\d+(?:\.\d+)?))[\s】\])]*$`)
+
+func videoTitleMatch(title, name string, episode float64) (series, single bool) {
+	wanted := normalizedTitle(name)
+	if wanted == "" {
+		return false, false
+	}
+	if normalizedTitle(title) == wanted {
+		return true, false
+	}
+	index := videoEpisodeSuffix.FindStringSubmatchIndex(title)
+	if index == nil {
+		return false, false
+	}
+	start, end := index[2], index[3]
+	if start < 0 {
+		start, end = index[4], index[5]
+	}
+	n, err := strconv.ParseFloat(title[start:end], 64)
+	return false, err == nil && n == episode && normalizedTitle(title[:index[0]]) == wanted
+}
+
+func (c *Client) MatchVideoEpisode(ctx context.Context, names []string, episode float64) (int64, error) {
+	seen := make(map[string]bool)
+	var matched int64
+	for _, name := range names {
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		items, err := c.Search(ctx, name, "video", 1)
+		if err != nil {
+			return 0, err
+		}
+		for _, item := range items {
+			series, single := videoTitleMatch(item.Title, name, episode)
+			if !series && !single {
+				continue
+			}
+			details, err := c.Details(ctx, "video", item.ID)
+			if err != nil {
+				return 0, err
+			}
+			series, single = videoTitleMatch(details.Title, name, episode)
+			for _, part := range details.Parts {
+				if !(single && len(details.Parts) == 1 || series && part.episode == episode) {
+					continue
+				}
+				if matched > 0 && matched != part.CID {
+					return 0, fmt.Errorf("有多个符合条件的普通视频或分 P，请手选弹幕来源")
+				}
+				matched = part.CID
+			}
+		}
+	}
+	if matched == 0 {
+		return 0, fmt.Errorf("未找到名称和集数相符的普通视频，请手选弹幕来源")
+	}
+	return matched, nil
 }

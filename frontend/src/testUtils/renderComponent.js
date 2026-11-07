@@ -14,10 +14,11 @@ export async function mountComponent(relativePath, api) {
   });
   const component = (await import(`data:text/javascript;base64,${Buffer.from(content).toString('base64')}`)).default;
   const events = new Map(), warnings = [], errors = [];
-  globalThis.window = { go: { main: { App: api } }, runtime: { EventsOn: (name, callback) => {
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, go: { main: { App: api } }, runtime: { EventsOn: (name, callback) => {
     events.set(name, callback); return () => events.delete(name);
   } } };
-  const node = (type, text = '') => ({ type, text, props: {}, children: [], parent: null });
+  globalThis.document = { activeElement: null };
+  const node = (type, text = '') => ({ type, text, querySelector: () => null, addEventListener() {}, props: {}, children: [], parent: null });
   const remove = child => {
     if (child.parent) child.parent.children = child.parent.children.filter(item => item !== child);
     child.parent = null;

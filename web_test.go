@@ -113,6 +113,13 @@ func TestWebRPCExposesAutoSelectModeWithoutFullConfig(t *testing.T) {
 	if response := call("GetAppConfig"); response.Code != http.StatusBadRequest {
 		t.Fatalf("full config should stay unavailable: %d", response.Code)
 	}
+	request := httptest.NewRequest(http.MethodPost, "/api/rpc", strings.NewReader(`{"method":"CleanPastSeasonVideos","args":[""]}`))
+	request.Header.Set("Content-Type", "application/json")
+	denied := httptest.NewRecorder()
+	handler.ServeHTTP(denied, request)
+	if denied.Code != http.StatusBadRequest {
+		t.Fatalf("remote cleanup exposed: %d", denied.Code)
+	}
 	preferences := call("GetDanmakuPreferences")
 	if preferences.Code != http.StatusOK || !strings.Contains(preferences.Body.String(), `"auto_select":false`) || strings.Contains(preferences.Body.String(), "private-cookie") {
 		t.Fatalf("public danmaku preferences: %d %q", preferences.Code, preferences.Body.String())

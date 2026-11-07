@@ -35,6 +35,7 @@
 
       <!-- 番剧列表 -->
       <div v-if="activeDayData" class="animate-fade-in">
+        <p v-if="!activeDayData.items.length" class="text-gray-400">当天暂无放送安排</p>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
           <div v-for="item in activeDayData.items" :key="item.id" @click="showDetail(item)" class="bg-gray-800 p-3 rounded hover:bg-gray-700 transition group cursor-pointer border border-transparent hover:border-pink-500/30">
             <div class="flex gap-3">
@@ -68,15 +69,13 @@
                     <span v-if="item.is_collected">❤️ 已追番</span>
                     <span v-else>🤍 追番</span>
                   </button>
-                  <button @click="episodeAction = ep" :aria-label="`第 ${ep.sort} 集操作`" class="rounded bg-gray-800 px-1 text-gray-300">⋯</button>
-                  </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
       </div>
-
+      <p v-else class="text-gray-400">暂无新番日历数据</p>
     </div>
 
     <!-- 详情弹窗 -->
@@ -153,6 +152,8 @@
                     <span v-if="watched(ep)" aria-label="已观看" class="absolute left-1 top-0 text-xs">✓</span>
                     <span v-if="downloaded(ep)" aria-label="已下载" class="absolute bottom-0 right-1 text-xs">↓</span>
                   </button>
+                  <button @click="episodeAction = ep" :aria-label="`第 ${ep.sort} 集操作`" class="rounded bg-gray-800 px-1 text-gray-300">⋯</button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -249,10 +250,10 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue';
-import { GetBangumiCalendar, FollowLocal, UnfollowLocal, GetLocalFollows, EventsOn, isWebMode } from '../api';
-import { proxyImg } from '../utils/image';
-import { useAnimeDetail } from '../composables/useAnimeDetail';
-import { requestDanmakuSource } from '../composables/useDanmakuPicker';
+import { GetBangumiCalendar, FollowLocal, UnfollowLocal, GetLocalFollows, EventsOn, isWebMode } from '../api.js';
+import { proxyImg } from '../utils/image.js';
+import { useAnimeDetail } from '../composables/useAnimeDetail.js';
+import { requestDanmakuSource } from '../composables/useDanmakuPicker.js';
 
 const calendar = ref([]);
 const formatAirTime = (timestamp) => new Date(timestamp * 1000).toLocaleString('zh-CN', {
@@ -301,7 +302,7 @@ const activeDayData = computed(() => {
   if (!day) return null;
 
   // 注入 is_collected 状态
-  const itemsWithStatus = day.items.map(item => {
+  const itemsWithStatus = (day.items || []).map(item => {
     const isFollowed = localFollows.value.some(f => f.subject_id === item.id);
     return { ...item, is_collected: isFollowed };
   });

@@ -12,6 +12,7 @@ import (
 )
 
 type Candidate struct {
+	DanmakuCount *int   `json:"danmaku_count,omitempty"`
 	Kind         string `json:"kind"`
 	ID           string `json:"id"`
 	Title        string `json:"title"`
@@ -22,9 +23,10 @@ type Candidate struct {
 }
 
 type Part struct {
-	CID    int64   `json:"cid"`
-	Title  string  `json:"title"`
-	Number float64 `json:"number"`
+	episode float64 // Explicit episode label, independent of Bilibili page order.
+	CID     int64   `json:"cid"`
+	Title   string  `json:"title"`
+	Number  float64 `json:"number"`
 }
 
 type SourceDetails struct {
@@ -91,44 +93,19 @@ func (c *Client) Search(ctx context.Context, keyword, kind string, page int) ([]
 		}
 		return []Candidate{details.Candidate}, nil
 	}
-	if match := seasonLink.FindStringSubmatch(keyword); match != nil {
-		details, err := c.Details(ctx, "season", match[1])
-		if err != nil {
-			return nil, err
-		}
-		return []Candidate{details.Candidate}, nil
+	if seasonLink.MatchString(keyword) || episodeLink.MatchString(keyword) {
+		return nil, fmt.Errorf("请使用普通视频的 BV 号或视频链接")
 	}
-	if match := episodeLink.FindStringSubmatch(keyword); match != nil {
-		var season Season
-		if err := c.api(ctx, "/pgc/view/web/season", url.Values{"ep_id": {match[1]}}, &season); err != nil {
-			return nil, err
-		}
-		return []Candidate{seasonCandidate(season)}, nil
-	}
-	searchType := "media_bangumi"
-	if kind == "video" {
-		searchType = "video"
-	}
-	results, err := c.search(ctx, keyword, searchType, page)
+	results, err := c.search(ctx, keyword, "video", page)
 	if err != nil {
 		return nil, err
 	}
 	candidates := make([]Candidate, 0, len(results))
 	for _, result := range results {
-		candidate := Candidate{Kind: kind, Title: plainTitle(result.Title), Description: plainTitle(result.Description), Author: result.Author, EpisodeCount: result.EpisodeCount}
-		if kind == "season" {
-			if result.ID <= 0 {
-				continue
-			}
-			candidate.ID = strconv.Itoa(result.ID)
-			candidate.URL = "https://www.bilibili.com/bangumi/play/ss" + candidate.ID
-		} else {
-			if !bvidPattern.MatchString(result.BVID) {
-				continue
-			}
-			candidate.ID = result.BVID
-			candidate.URL = "https://www.bilibili.com/video/" + result.BVID
+		if result.BVID == "" || bvidPattern.FindString(result.BVID) != result.BVID {
+			continue
 		}
+		candidate := Candidate{Kind: "video", ID: result.BVID, Title: plainTitle(result.Title), Description: plainTitle(result.Description), Author: result.Author, DanmakuCount: result.DanmakuCount, URL: "https://www.bilibili.com/video/" + result.BVID}
 		candidates = append(candidates, candidate)
 	}
 	return candidates, nil
@@ -170,6 +147,9 @@ func (c *Client) Details(ctx context.Context, kind, id string) (SourceDetails, e
 		return SourceDetails{}, fmt.Errorf("视频 BV 号无效")
 	}
 	var video struct {
+		Stat struct {
+			Danmaku *int `json:"danmaku"`
+		} `json:"stat"`
 		BVID        string `json:"bvid"`
 		Title       string `json:"title"`
 		Description string `json:"desc"`
@@ -185,10 +165,14 @@ func (c *Client) Details(ctx context.Context, kind, id string) (SourceDetails, e
 	if video.BVID != id || len(video.Pages) == 0 {
 		return SourceDetails{}, fmt.Errorf("B 站未返回视频分 P 信息")
 	}
-	details := SourceDetails{Candidate: Candidate{Kind: "video", ID: id, Title: plainTitle(video.Title), Description: video.Description, EpisodeCount: len(video.Pages), URL: "https://www.bilibili.com/video/" + id}, Parts: []Part{}}
+	details := SourceDetails{Candidate: Candidate{Kind: "video", ID: id, Title: plainTitle(video.Title), Description: video.Description, DanmakuCount: video.Stat.Danmaku, EpisodeCount: len(video.Pages), URL: "https://www.bilibili.com/video/" + id}, Parts: []Part{}}
 	for _, page := range video.Pages {
 		if page.CID > 0 {
-			details.Parts = append(details.Parts, Part{CID: page.CID, Title: fmt.Sprintf("P%d · %s", page.Page, page.Title), Number: float64(page.Page)})
+			var episode float64
+			if match := episodeNumber.FindStringSubmatch(strings.TrimSpace(page.Title)); match != nil {
+				episode, _ = strconv.ParseFloat(match[1], 64)
+			}
+			details.Parts = append(details.Parts, Part{episode: episode, CID: page.CID, Title: fmt.Sprintf("P%d · %s", page.Page, page.Title), Number: float64(page.Page)})
 		}
 	}
 	return details, nil

@@ -19,26 +19,28 @@ import (
 
 // A task owns its account and cloud IDs even after the active account changes.
 type DownloadTask struct {
-	ID           string    `json:"id"`
-	SubjectID    int       `json:"subject_id"`
-	Episode      float64   `json:"ep_sort"`
-	Name         string    `json:"name"`
-	Magnet       string    `json:"magnet"`
-	Account      string    `json:"account"`
-	CloudID      string    `json:"cloud_id"`
-	CloudFailed  bool      `json:"cloud_failed,omitempty"`
-	FileID       string    `json:"file_id"`
-	FileName     string    `json:"file_name"`
-	FileSize     int64     `json:"file_size"`
-	Directory    string    `json:"directory"`
-	Path         string    `json:"path"`
-	State        string    `json:"state"`
-	Progress     float64   `json:"progress"`
-	Error        string    `json:"error"`
-	Retries      int       `json:"retries"`
-	LocalReady   bool      `json:"local_ready"`
-	DanmakuState string    `json:"danmaku_state"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	BytesPerSecond int64     `json:"bytes_per_second,omitempty"`
+	DanmakuCount   int       `json:"danmaku_count,omitempty"`
+	ID             string    `json:"id"`
+	SubjectID      int       `json:"subject_id"`
+	Episode        float64   `json:"ep_sort"`
+	Name           string    `json:"name"`
+	Magnet         string    `json:"magnet"`
+	Account        string    `json:"account"`
+	CloudID        string    `json:"cloud_id"`
+	CloudFailed    bool      `json:"cloud_failed,omitempty"`
+	FileID         string    `json:"file_id"`
+	FileName       string    `json:"file_name"`
+	FileSize       int64     `json:"file_size"`
+	Directory      string    `json:"directory"`
+	Path           string    `json:"path"`
+	State          string    `json:"state"`
+	Progress       float64   `json:"progress"`
+	Error          string    `json:"error"`
+	Retries        int       `json:"retries"`
+	LocalReady     bool      `json:"local_ready"`
+	DanmakuState   string    `json:"danmaku_state"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 func activeDownload(state string) bool {
@@ -79,6 +81,7 @@ func (a *App) loadDownloadsLocked() error {
 		}
 	}
 	for id, task := range tasks {
+		task.BytesPerSecond = 0
 		if task.DanmakuState == "preparing" {
 			task.DanmakuState = "interrupted"
 		}
@@ -109,6 +112,9 @@ func (a *App) GetDownloadTasks() ([]DownloadTask, error) {
 }
 
 func (a *App) saveDownloadLocked(task DownloadTask) error {
+	if task.State != "downloading" {
+		task.BytesPerSecond = 0
+	}
 	previous, existed := a.downloads[task.ID]
 	task.UpdatedAt = time.Now()
 	a.downloads[task.ID] = task
@@ -132,7 +138,7 @@ func (a *App) updateDownload(task *DownloadTask) error {
 		if latest.Retries != task.Retries {
 			return fmt.Errorf("任务已被新的一次运行替代")
 		}
-		task.DanmakuState = latest.DanmakuState
+		task.DanmakuState, task.DanmakuCount = latest.DanmakuState, latest.DanmakuCount
 		if latest.State == "pausing" || latest.State == "cancelling" {
 			task.State = latest.State
 		}
@@ -421,15 +427,17 @@ func (a *App) runDownloadTask(ctx context.Context, task DownloadTask, run *downl
 			return
 		}
 		a.startTaskDanmaku(task, false)
-		last := time.Now()
+		var sample transferSample
 		var progressErr error
 		err = client.DownloadFileResumable(ctx, task.FileID, task.Path, task.FileSize, 16, func(current, total int64) {
-			if total > 0 && (time.Since(last) >= time.Second || current == total || task.Progress == 0) {
-				task.Progress = float64(current) * 100 / float64(total)
-				last = time.Now()
-				if err := a.updateDownload(&task); err != nil {
-					progressErr = err
-				}
+			rate, publish := sample.observe(time.Now(), current, total)
+			if !publish {
+				return
+			}
+			task.Progress = float64(current) * 100 / float64(total)
+			task.BytesPerSecond = rate
+			if err := a.updateDownload(&task); err != nil {
+				progressErr = err
 			}
 		})
 		if err != nil {
@@ -479,7 +487,7 @@ func (a *App) startTaskDanmaku(task DownloadTask, refresh bool) {
 	}
 	ctx, cancel := context.WithCancel(a.taskContext())
 	a.downloadDanmaku[task.ID] = cancel
-	current.DanmakuState = "preparing"
+	current.DanmakuState, current.DanmakuCount = "preparing", 0
 	err := a.saveDownloadLocked(current)
 	a.downloadMu.Unlock()
 	if err != nil {
@@ -487,12 +495,12 @@ func (a *App) startTaskDanmaku(task DownloadTask, refresh bool) {
 	}
 	go func() {
 		defer cancel()
-		a.prepareDanmaku(ctx, task.SubjectID, task.Episode, task.Path, refresh)
+		count := a.prepareDanmaku(ctx, task.SubjectID, task.Episode, task.Path, refresh)
 		if ctx.Err() != nil {
 			return
 		}
 		state := "unavailable"
-		if info, err := os.Stat(danmakuPath(task.Path)); err == nil && info.Size() > 0 {
+		if count > 0 {
 			state = "ready"
 		}
 		a.downloadMu.Lock()
@@ -502,9 +510,32 @@ func (a *App) startTaskDanmaku(task DownloadTask, refresh bool) {
 			return
 		}
 		delete(a.downloadDanmaku, task.ID)
-		current.DanmakuState = state
+		current.DanmakuState, current.DanmakuCount = state, count
 		if err := a.saveDownloadLocked(current); err != nil {
 			a.Log("WARN", "保存弹幕状态失败: "+err.Error())
 		}
 	}()
+}
+
+// The first report includes any verified bytes from an earlier run. Retried
+// ranges may roll progress back; only new positive deltas measure throughput.
+type transferSample struct {
+	at                 time.Time
+	previous, received int64
+}
+
+func (s *transferSample) observe(now time.Time, current, total int64) (int64, bool) {
+	if s.at.IsZero() {
+		s.at, s.previous = now, current
+		return 0, true
+	}
+	s.received += max(0, current-s.previous)
+	s.previous = current
+	elapsed := now.Sub(s.at)
+	if elapsed <= 0 || (elapsed < time.Second && current != total) {
+		return 0, false
+	}
+	rate := int64(float64(s.received) / elapsed.Seconds())
+	s.at, s.received = now, 0
+	return rate, true
 }

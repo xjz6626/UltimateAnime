@@ -47,6 +47,7 @@ export const GetAppConfig = () => invoke('GetAppConfig');
 export const SaveAppConfig = (config) => invoke('SaveAppConfig', config);
 export const GetBlockedAccounts = () => invoke('GetBlockedAccounts');
 export const SetAccountBlockStatus = (username, blocked) => invoke('SetAccountBlockStatus', username, blocked);
+export const CleanPastSeasonVideos = (plan) => invoke('CleanPastSeasonVideos', plan);
 export const ClearPikPakStorage = (username) => invoke('ClearPikPakStorage', username);
 export const GetDanmakuPreferences = () => invoke('GetDanmakuPreferences');
 export const GetEpisodeDanmakuSource = (id, episode) => invoke('GetEpisodeDanmakuSource', id, episode);

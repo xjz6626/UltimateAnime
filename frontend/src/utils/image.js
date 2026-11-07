@@ -1,4 +1,4 @@
-import { isWebMode } from '../api';
+import { isWebMode } from '../api.js';
 
 export function proxyImg(url) {
   if (!url) return '';

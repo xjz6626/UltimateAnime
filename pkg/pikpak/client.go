@@ -748,8 +748,18 @@ func (d *PikPakClient) downloadFileConcurrent(fileID string, fileName string, fi
 		if progress != nil {
 			progress(totalDownloaded, fileSize)
 		}
-		for n := range progressChan {
-			totalDownloaded += n
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case n, ok := <-progressChan:
+				if !ok {
+					return
+				}
+				totalDownloaded += n
+			case <-ticker.C:
+				// Report stalls as well as incoming bytes.
+			}
 			if progress != nil {
 				progress(totalDownloaded, fileSize)
 			}

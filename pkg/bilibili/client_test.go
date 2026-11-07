@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -23,7 +22,7 @@ func response(body string) *http.Response {
 	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 }
 
-func TestSearchSeasonInitializesDeviceAndSignsRequests(t *testing.T) {
+func TestVideoSearchInitializesDeviceAndSignsRequests(t *testing.T) {
 	client, err := NewClient("", "SESSDATA=private-value")
 	if err != nil {
 		t.Fatal(err)
@@ -52,19 +51,19 @@ func TestSearchSeasonInitializesDeviceAndSignsRequests(t *testing.T) {
 			if signature == "" || !strings.Contains(r.URL.RawQuery, "%20") || strings.Contains(r.URL.RawQuery, "+") {
 				t.Fatalf("invalid signed search query: %s", r.URL.RawQuery)
 			}
-			if query.Get("search_type") != "media_bangumi" || query.Get("keyword") != "测试 第二季" {
+			if query.Get("search_type") != "video" || query.Get("keyword") != "测试 第二季" {
 				t.Fatal(query)
 			}
-			return response(`{"code":0,"data":{"result":[{"season_id":1,"title":"测试"},{"season_id":2,"title":"<em>测试</em> 第二季"}]}}`), nil
+			return response(`{"code":0,"data":{"result":[{"season_id":1,"title":"测试"},{"bvid":"BV13x41117TL","title":"<em>测试</em> 第二季"}]}}`), nil
 		default:
 			t.Fatalf("unexpected path: %s", r.URL.Path)
 			return nil, nil
 		}
 	})
 	for i := 0; i < 2; i++ {
-		id, err := client.SearchSeason(context.Background(), []string{"测试 第二季"}, 0)
-		if err != nil || id != 2 {
-			t.Fatalf("id=%d error=%v", id, err)
+		items, err := client.Search(context.Background(), "测试 第二季", "video", 1)
+		if err != nil || len(items) != 1 || items[0].Kind != "video" {
+			t.Fatalf("items=%v error=%v", items, err)
 		}
 	}
 	if calls["/x/frontend/finger/spi"] != 1 || calls["/x/web-interface/nav"] != 1 {
@@ -93,41 +92,20 @@ func TestSearchFallsBackToPublicLegacyEndpoint(t *testing.T) {
 			if r.URL.Query().Has("w_rid") || r.URL.Query().Has("wts") {
 				t.Fatal("legacy request should not reuse WBI parameters")
 			}
-			return response(`{"code":0,"data":{"result":[{"season_id":42,"title":"测试","org_title":"Test"}]}}`), nil
+			return response(`{"code":0,"data":{"result":[{"bvid":"BV13x41117TL","title":"测试","org_title":"Test"}]}}`), nil
 		default:
 			t.Fatalf("unexpected request %s", r.URL.Path)
 			return nil, nil
 		}
 	})
-	id, err := client.SearchSeason(context.Background(), []string{"测试", "Test"}, 0)
-	if err != nil || id != 42 || wbiCalls != 1 || legacyCalls != 2 {
-		t.Fatalf("id=%d error=%v WBI=%d legacy=%d", id, err, wbiCalls, legacyCalls)
+	for _, name := range []string{"测试", "Test"} {
+		items, err := client.Search(context.Background(), name, "video", 1)
+		if err != nil || len(items) != 1 {
+			t.Fatal(items, err)
+		}
 	}
-}
-
-func TestChooseSeasonAvoidsOtherSeasonsAndAmbiguousRemakes(t *testing.T) {
-	pubtime := func(year int) int64 { return time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC).Unix() }
-	for _, test := range []struct {
-		name    string
-		results []searchResult
-		names   []string
-		year    int
-		want    int
-	}{
-		{"season", []searchResult{{ID: 1, Title: "测试"}, {ID: 2, Title: "测试 第2季"}}, []string{"测试 第二季"}, 0, 2},
-		{"english", []searchResult{{ID: 2, Title: "测试 Season 2"}}, []string{"测试 第2季"}, 0, 2},
-		{"region", []searchResult{{ID: 2, Title: "测试（仅限港澳台地区）"}}, []string{"测试"}, 0, 2},
-		{"remake", []searchResult{{ID: 1, Title: "测试", PubTime: pubtime(1999)}, {ID: 2, Title: "测试", PubTime: pubtime(2026)}}, []string{"测试"}, 2026, 2},
-		{"wrong season", []searchResult{{ID: 1, Title: "测试"}}, []string{"测试 第二季"}, 0, 0},
-		{"partial title", []searchResult{{ID: 1, Title: "测试剧场版"}}, []string{"测试"}, 0, 0},
-		{"ambiguous", []searchResult{{ID: 1, Title: "测试"}, {ID: 2, Title: "测试"}}, []string{"测试"}, 0, 0},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			id, err := chooseSeason(test.results, test.names, test.year)
-			if id != test.want || (err != nil) != (test.want == 0) {
-				t.Fatalf("id=%d err=%v, want %d", id, err, test.want)
-			}
-		})
+	if wbiCalls != 1 || legacyCalls != 2 {
+		t.Fatal(wbiCalls, legacyCalls)
 	}
 }
 

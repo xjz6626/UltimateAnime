@@ -74,7 +74,7 @@
         <label class="flex items-center justify-between gap-4 cursor-pointer">
           <span>
             <span class="block font-medium">下载并播放 B 站弹幕</span>
-            <span class="block text-sm text-gray-400 mt-1">下载前选择 B 站番剧或普通视频作为弹幕来源，播放时由 MPV 自动加载。</span>
+            <span class="block text-sm text-gray-400 mt-1">下载前选择 B 站普通视频作为弹幕来源，播放时由 MPV 自动加载。</span>
           </span>
           <input v-model="config.danmaku.enabled" type="checkbox" class="w-5 h-5 accent-pink-500 flex-shrink-0">
         </label>
@@ -132,6 +132,11 @@
             <p class="mb-2 text-xs text-gray-400">留空使用 Downloads；相对路径基于应用数据目录。仅影响新任务，已有文件不会迁移。</p>
             <input v-model="config.local_storage.anime_dir" type="text" class="w-full bg-gray-900 border border-gray-700 rounded p-2.5 text-white focus:border-pink-500 focus:outline-none transition-colors">
           </div>
+          <div class="space-y-2">
+            <button @click="cleanPastSeasons" :disabled="cleaning" class="rounded border border-red-800 px-3 py-2 text-sm text-red-300 disabled:opacity-50">{{ cleaning ? '正在检查片库…' : '清理往季本地视频' }}</button>
+            <p class="text-xs text-gray-400">按番剧首播日期筛选，含跨季续播和已取消追番的作品。确认后删除视频及配套弹幕，保留观看记录和磁力链接。</p>
+            <p v-if="cleanupMessage" role="status" class="whitespace-pre-line break-words text-sm text-gray-300">{{ cleanupMessage }}</p>
+          </div>
       </div>
       </div>
 
@@ -156,9 +161,29 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
-import { GetAppConfig, SaveAppConfig, GetBlockedAccounts, SetAccountBlockStatus, ClearPikPakStorage } from '../api';
+import { GetAppConfig, SaveAppConfig, GetBlockedAccounts, SetAccountBlockStatus, ClearPikPakStorage, CleanPastSeasonVideos } from '../api';
 import BilibiliLogin from '../components/BilibiliLogin.vue';
 
+const cleaning = ref(false);
+const cleanupMessage = ref('');
+async function cleanPastSeasons() {
+  if (cleaning.value) return;
+  cleaning.value = true;
+  cleanupMessage.value = '';
+  try {
+    const plan = await CleanPastSeasonVideos('');
+    const details = result => [result.skipped ? '跳过 ' + result.skipped + ' 项' : '', ...(result.errors || [])].filter(Boolean).join('\n');
+    if (!plan.videos && !plan.missing) {
+      cleanupMessage.value = ['没有可清理的往季视频。', details(plan)].filter(Boolean).join('\n');
+      return;
+    }
+    const size = (plan.bytes / 1048576).toFixed(1);
+    if (!confirm('永久删除 ' + plan.cutoff + ' 之前首播番剧的 ' + plan.videos + ' 个本地视频（' + size + ' MiB）及配套弹幕？另有 ' + plan.missing + ' 条失效记录将清理。')) return;
+    const result = await CleanPastSeasonVideos(plan.plan);
+    cleanupMessage.value = ['已删除 ' + result.videos + ' 个视频，清理 ' + result.missing + ' 条失效记录。', details(result)].filter(Boolean).join('\n');
+  } catch (err) { cleanupMessage.value = '清理失败：' + err; }
+  finally { cleaning.value = false; }
+}
 const saving = ref(false);
 const loadError = ref('');
 const clearingAccounts = ref({});

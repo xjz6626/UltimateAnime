@@ -13,23 +13,19 @@ import (
 )
 
 type fakeDanmakuSource struct {
-	searches, seasons, downloads int
-	season                       bilibili.Season
-	commentsErr                  error
-	lastCID                      int64
+	searches, downloads int
+	season              bilibili.Season
+	commentsErr         error
+	lastCID             int64
 }
 
-func (s *fakeDanmakuSource) SearchSeason(_ context.Context, names []string, year int) (int, error) {
+func (s *fakeDanmakuSource) MatchVideoEpisode(_ context.Context, names []string, ep float64) (int64, error) {
 	s.searches++
-	if len(names) != 2 || names[0] != "测试 第二季" || year != 2026 {
-		return 0, errors.New("missing followed title or year")
+	if len(names) != 2 || names[0] != "测试 第二季" {
+		return 0, errors.New("missing followed title")
 	}
-	return s.season.ID, nil
-}
-
-func (s *fakeDanmakuSource) Season(_ context.Context, _ int) (bilibili.Season, error) {
-	s.seasons++
-	return s.season, nil
+	episode, err := s.season.Episode(ep)
+	return episode.CID, err
 }
 
 func (s *fakeDanmakuSource) Comments(_ context.Context, cid int64) ([]bilibili.Comment, error) {
@@ -64,8 +60,8 @@ func TestDanmakuDownloadsMatchingEpisodeAndLoadsAlongsideDialogue(t *testing.T) 
 	source := &fakeDanmakuSource{season: bilibili.Season{ID: 2, Title: "测试 第二季", Episodes: []bilibili.Episode{{Title: "PV", CID: 999}, {Title: "1", CID: 101}, {Title: "2", CID: 102}}}}
 	video := filepath.Join(dir, "视频 带空格.mkv")
 	before, _ := os.ReadFile("followed.json")
-	if err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 2, video); err != nil {
-		t.Fatal(err)
+	if count, err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 2, video, false); err != nil || count != 1 {
+		t.Fatal(count, err)
 	}
 	ass, err := os.ReadFile(danmakuPath(video))
 	if err != nil || !strings.Contains(string(ass), "测试弹幕") || source.lastCID != 102 {
@@ -76,12 +72,14 @@ func TestDanmakuDownloadsMatchingEpisodeAndLoadsAlongsideDialogue(t *testing.T) 
 	if len(args) != 4 || args[0] != "--sub-file="+danmakuPath(video) || !strings.Contains(joined, "--sub-ass-override=no") || !strings.Contains(joined, "--secondary-sid=auto") {
 		t.Fatal("MPV must receive an unsplit path and preserve a dialogue track", args)
 	}
-	app.prepareEpisodeDanmaku(context.Background(), 42, 2, video)
-	if err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, filepath.Join(dir, "next.mkv")); err != nil {
+	if count := app.prepareDanmaku(context.Background(), 42, 2, video, false); count != 1 {
+		t.Fatal("cached comment count", count)
+	}
+	if _, err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, filepath.Join(dir, "next.mkv"), false); err != nil {
 		t.Fatal(err)
 	}
-	if source.searches != 1 || source.seasons != 1 || source.downloads != 2 {
-		t.Fatalf("cache not reused: %+v", source)
+	if source.searches != 2 || source.downloads != 2 {
+		t.Fatalf("episode lookup counts: %+v", source)
 	}
 	after, _ := os.ReadFile("followed.json")
 	if string(before) != string(after) {
@@ -89,17 +87,17 @@ func TestDanmakuDownloadsMatchingEpisodeAndLoadsAlongsideDialogue(t *testing.T) 
 	}
 }
 
-func TestDanmakuRefreshesSeasonWhenNextEpisodeWasNotCached(t *testing.T) {
+func TestDanmakuMatchesNewEpisodeWhenAvailable(t *testing.T) {
 	app, dir := danmakuTestApp(t)
 	source := &fakeDanmakuSource{season: bilibili.Season{ID: 2, Title: "测试", Episodes: []bilibili.Episode{{Title: "1", CID: 101}}}}
-	if err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, filepath.Join(dir, "one.mp4")); err != nil {
+	if _, err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, filepath.Join(dir, "one.mp4"), false); err != nil {
 		t.Fatal(err)
 	}
 	source.season.Episodes = append(source.season.Episodes, bilibili.Episode{Title: "2", CID: 102})
-	if err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 2, filepath.Join(dir, "two.mp4")); err != nil {
+	if _, err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 2, filepath.Join(dir, "two.mp4"), false); err != nil {
 		t.Fatal(err)
 	}
-	if source.searches != 1 || source.seasons != 2 || source.lastCID != 102 {
+	if source.searches != 2 || source.lastCID != 102 {
 		t.Fatalf("next episode did not refresh metadata: %+v", source)
 	}
 }
@@ -111,7 +109,7 @@ func TestDanmakuFailureLeavesVideoAndNoPartialASS(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := &fakeDanmakuSource{season: bilibili.Season{ID: 2, Title: "测试", Episodes: []bilibili.Episode{{Title: "1", CID: 101}}}, commentsErr: errors.New("Bilibili unavailable")}
-	if err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, video); err == nil {
+	if _, err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, video, false); err == nil {
 		t.Fatal("expected danmaku error")
 	}
 	data, _ := os.ReadFile(video)
@@ -127,7 +125,7 @@ func TestDanmakuFailureLeavesVideoAndNoPartialASS(t *testing.T) {
 	source.commentsErr = nil
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := app.downloadEpisodeDanmaku(ctx, source, 42, 1, video); !errors.Is(err, context.Canceled) {
+	if _, err := app.downloadEpisodeDanmaku(ctx, source, 42, 1, video, false); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -170,10 +168,10 @@ func TestManualDanmakuChoiceBypassesAutomaticMatching(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := &fakeDanmakuSource{}
-	if err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 2, filepath.Join(dir, "manual.mkv")); err != nil {
+	if _, err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 2, filepath.Join(dir, "manual.mkv"), false); err != nil {
 		t.Fatal(err)
 	}
-	if source.searches != 0 || source.seasons != 0 || source.lastCID != 777 {
+	if source.searches != 0 || source.lastCID != 777 {
 		t.Fatalf("manual selection was ignored: %+v", source)
 	}
 	loaded, err := app.GetEpisodeDanmakuSource(42, 2)
@@ -199,7 +197,7 @@ func TestSkipDanmakuRemovesOnlyOldCommentSidecar(t *testing.T) {
 		t.Fatal(choice, err)
 	}
 	source := &fakeDanmakuSource{}
-	if err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, video); err != nil || source.downloads != 0 {
+	if _, err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, video, false); err != nil || source.downloads != 0 {
 		t.Fatal("skipped comments were downloaded", err)
 	}
 	if _, err := os.Stat(video); err != nil {
@@ -232,7 +230,7 @@ func TestChangingDanmakuSourceDiscardsPreviousInFlightComments(t *testing.T) {
 		}
 	}}
 	video := filepath.Join(dir, "changed.mkv")
-	if err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, video); err == nil {
+	if _, err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, video, false); err == nil {
 		t.Fatal("stale source was published")
 	}
 	if _, err := os.Stat(danmakuPath(video)); !os.IsNotExist(err) {

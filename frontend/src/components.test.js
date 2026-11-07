@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { requestDanmakuSource } from './composables/useDanmakuPicker.js';
 import { mountComponent } from './testUtils/renderComponent.js';
 
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
@@ -9,9 +10,11 @@ test('download events during initial snapshot preserve both history and the fres
   const snapshot = deferred();
   const view = await mountComponent('../views/Downloads.vue', { GetDownloadTasks: () => snapshot.promise });
   try {
-    view.events.get('download-task')({ ...task(1), progress: 75 });
-    snapshot.resolve([task(1), task(2, 'completed')]); await view.flush();
+    view.events.get('download-task')({ ...task(1), progress: 75, bytes_per_second: 1572864 });
+    snapshot.resolve([task(1), { ...task(2, 'completed'), danmaku_state: 'ready', danmaku_count: 321 }]); await view.flush();
     assert.match(view.text(), /作品2/, 'initial task history disappeared behind a progress event');
+    assert.match(view.text(), /1.5 MiB\/s/);
+    assert.match(view.text(), /已下载 321 条/);
     assert.match(view.text(), /75.0%/, 'snapshot overwrote newer progress');
     assert.deepEqual(view.errors, []); assert.deepEqual(view.warnings, []);
   } finally { view.dispose(); }
@@ -63,4 +66,48 @@ test('next episode banner ignores old snapshot and late cancellation of a differ
     assert.deepEqual(view.errors, []); assert.deepEqual(view.warnings, []);
   } finally { view.dispose(); }
   assert.equal(view.events.size, 0);
+});
+
+test('discovery renders the populated day and opens actions for the selected episode', async () => {
+  const subject = { id: 42, name: '日历回归', images: {}, rating: {} };
+  const view = await mountComponent('../views/Discovery.vue', {
+    GetBangumiCalendar: async () => [{ weekday: { id: 1, cn: '星期一' }, items: [subject] }, { weekday: { id: 2, cn: '星期二' }, items: null }],
+    GetLocalFollowsChecked: async () => [],
+    GetAnimeDetail: async () => ({ subject, episodes: [{ sort: 3, name: '第三集' }] }),
+  });
+  try {
+    view.button('星期一').props.onClick(); await view.flush();
+    const heading = view.find(el => el.type === 'h3' && view.text(el) === subject.name);
+    assert.ok(heading, 'the calendar card disappeared');
+    let card = heading;
+    while (!card.props.onClick) card = card.parent;
+    await card.props.onClick(); await view.flush();
+    const menu = view.find(el => el.props['aria-label'] === '第 3 集操作');
+    menu.props.onClick(); await view.flush();
+    assert.match(view.text(), /第 3 集 第三集/);
+    view.button('星期二').props.onClick(); await view.flush();
+    assert.match(view.text(), /当天暂无放送安排/);
+    assert.deepEqual(view.errors, []); assert.deepEqual(view.warnings, []);
+  } finally { view.dispose(); }
+});
+
+test('danmaku picker searches ordinary videos even for a saved legacy season', async () => {
+  const calls = [];
+  const view = await mountComponent('../components/DanmakuPicker.vue', {
+    GetEpisodeDanmakuSource: async () => ({ names: ['作品'], choice: { kind: 'season', id: '123' } }),
+    SearchBilibiliDanmaku: async (...args) => {
+      calls.push(args);
+      return [{ kind: 'video', id: 'BV13x41117TL', title: '弹幕合集', danmaku_count: 52 }];
+    },
+  });
+  try {
+    const request = requestDanmakuSource(42, 1);
+    await view.flush();
+    assert.deepEqual(calls, [['作品', 'video', 1]]);
+    assert.match(view.text(), /全视频 52 条弹幕/);
+    assert.equal(view.button('番剧'), undefined);
+    view.find(el => el.props['aria-label'] === '关闭弹幕选择').props.onClick();
+    assert.equal(await request, null);
+    assert.deepEqual(view.errors, []); assert.deepEqual(view.warnings, []);
+  } finally { view.dispose(); }
 });

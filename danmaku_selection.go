@@ -165,8 +165,12 @@ func (a *App) RefreshEpisodeDanmaku(subjectID int, episode float64) string {
 			return "Error: 本地视频不存在"
 		}
 		a.downloadMu.Lock()
+		err := a.loadDownloadsLocked()
 		task, tracked := a.downloads[downloadKey(subjectID, episode)]
 		a.downloadMu.Unlock()
+		if err != nil {
+			return "Error: " + err.Error()
+		}
 		if tracked && task.Path == file {
 			a.startTaskDanmaku(task, true)
 			return "Started"

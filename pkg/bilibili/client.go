@@ -45,14 +45,11 @@ type Episode struct {
 }
 
 type searchResult struct {
-	ID           int    `json:"season_id"`
+	DanmakuCount *int   `json:"video_review"`
 	Title        string `json:"title"`
-	Original     string `json:"org_title"`
-	PubTime      int64  `json:"pubtime"`
 	BVID         string `json:"bvid"`
 	Description  string `json:"description"`
 	Author       string `json:"author"`
-	EpisodeCount int    `json:"ep_size"`
 }
 
 func NewClient(proxy, cookie string) (*Client, error) {
@@ -73,26 +70,6 @@ func NewClient(proxy, cookie string) (*Client, error) {
 		baseURL:     base.String(),
 		passportURL: "https://passport.bilibili.com",
 	}, nil
-}
-
-// SearchSeason only accepts matching full titles/original titles. In particular,
-// a search hit for another season must never supply this episode's comments.
-func (c *Client) SearchSeason(ctx context.Context, names []string, year int) (int, error) {
-	var candidates []searchResult
-	seen := make(map[string]bool)
-	for _, name := range names {
-		name = strings.TrimSpace(name)
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		results, err := c.search(ctx, name, "media_bangumi", 1)
-		if err != nil {
-			return 0, err
-		}
-		candidates = append(candidates, results...)
-	}
-	return chooseSeason(candidates, names, year)
 }
 
 func (c *Client) Season(ctx context.Context, id int) (Season, error) {
