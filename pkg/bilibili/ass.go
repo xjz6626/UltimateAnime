@@ -3,6 +3,7 @@ package bilibili
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"unicode"
 )
+
+var ErrNoComments = errors.New("没有可转换的普通弹幕")
 
 type Comment struct {
 	Time     float64
@@ -170,7 +173,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 		count++
 	}
 	if count == 0 {
-		return 0, fmt.Errorf("没有可转换的普通弹幕")
+		return 0, ErrNoComments
 	}
 	_, err := io.WriteString(writer, output.String())
 	return count, err

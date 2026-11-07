@@ -36,7 +36,7 @@ function formatSpeed(bytes = 0) {
   return bytes.toFixed(unit ? 1 : 0) + ' ' + units[unit];
 }
 const states = { queued: '排队中', cloud_pending: '云端准备中', downloading: '下载到本机', completed: '视频已就绪', removed: '本地视频已清理', failed: '失败，可重试', interrupted: '已中断，可继续', pausing: '正在暂停', paused: '已暂停，缓存已保留', cancelling: '正在取消', cancelled: '已取消' };
-const danmakuStates = { preparing: '准备中', ready: '已就绪', unavailable: '未获取或已跳过，可重新选择来源', interrupted: '已中断，可随下载继续或在视频就绪后重新获取' };
+const danmakuStates = { preparing: '准备中', ready: '已就绪', empty: '当前分 P 有 0 条可保存弹幕', unavailable: '未获取或已跳过，可重新选择来源', interrupted: '已中断，可随下载继续或在视频就绪后重新获取' };
 let generation = 0, eventVersion = 0, alive = true, timer, stops = [];
 const recentEvents = new Map();
 const refresh = async () => {

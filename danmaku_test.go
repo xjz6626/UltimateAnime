@@ -16,6 +16,7 @@ type fakeDanmakuSource struct {
 	searches, downloads int
 	season              bilibili.Season
 	commentsErr         error
+	empty               bool
 	lastCID             int64
 }
 
@@ -31,6 +32,9 @@ func (s *fakeDanmakuSource) MatchVideoEpisode(_ context.Context, names []string,
 func (s *fakeDanmakuSource) Comments(_ context.Context, cid int64) ([]bilibili.Comment, error) {
 	s.downloads++
 	s.lastCID = cid
+	if s.empty {
+		return nil, nil
+	}
 	return []bilibili.Comment{{Time: 1, Mode: 1, FontSize: 25, Color: 0xffffff, Text: "测试弹幕"}}, s.commentsErr
 }
 
@@ -72,7 +76,7 @@ func TestDanmakuDownloadsMatchingEpisodeAndLoadsAlongsideDialogue(t *testing.T) 
 	if len(args) != 4 || args[0] != "--sub-file="+danmakuPath(video) || !strings.Contains(joined, "--sub-ass-override=no") || !strings.Contains(joined, "--secondary-sid=auto") {
 		t.Fatal("MPV must receive an unsplit path and preserve a dialogue track", args)
 	}
-	if count := app.prepareDanmaku(context.Background(), 42, 2, video, false); count != 1 {
+	if state, count := app.prepareDanmaku(context.Background(), 42, 2, video, false); state != "ready" || count != 1 {
 		t.Fatal("cached comment count", count)
 	}
 	if _, err := app.downloadEpisodeDanmaku(context.Background(), source, 42, 1, filepath.Join(dir, "next.mkv"), false); err != nil {
@@ -235,5 +239,29 @@ func TestChangingDanmakuSourceDiscardsPreviousInFlightComments(t *testing.T) {
 	}
 	if _, err := os.Stat(danmakuPath(video)); !os.IsNotExist(err) {
 		t.Fatal("previous source ASS retained", err)
+	}
+}
+
+func TestEmptyDanmakuPoolRemovesOldSidecarAndReportsZero(t *testing.T) {
+	app, dir := danmakuTestApp(t)
+	video := filepath.Join(dir, "video.mkv")
+	for _, f := range []string{video, danmakuPath(video)} {
+		if err := os.WriteFile(f, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path, _ := app.danmakuChoicePath(42, 1)
+	if err := app.saveJSONCache(path, DanmakuChoice{Kind: "video", CID: 123}); err != nil {
+		t.Fatal(err)
+	}
+	count, err := app.downloadEpisodeDanmaku(context.Background(), &fakeDanmakuSource{empty: true}, 42, 1, video, true)
+	if count != 0 || !errors.Is(err, bilibili.ErrNoComments) {
+		t.Fatal(count, err)
+	}
+	if _, err := os.Stat(danmakuPath(video)); !os.IsNotExist(err) {
+		t.Fatal("old sidecar survived", err)
+	}
+	if _, err := os.Stat(video); err != nil {
+		t.Fatal(err)
 	}
 }

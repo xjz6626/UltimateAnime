@@ -495,13 +495,9 @@ func (a *App) startTaskDanmaku(task DownloadTask, refresh bool) {
 	}
 	go func() {
 		defer cancel()
-		count := a.prepareDanmaku(ctx, task.SubjectID, task.Episode, task.Path, refresh)
+		state, count := a.prepareDanmaku(ctx, task.SubjectID, task.Episode, task.Path, refresh)
 		if ctx.Err() != nil {
 			return
-		}
-		state := "unavailable"
-		if count > 0 {
-			state = "ready"
 		}
 		a.downloadMu.Lock()
 		defer a.downloadMu.Unlock()

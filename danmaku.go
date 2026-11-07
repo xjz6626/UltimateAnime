@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,24 +22,24 @@ func danmakuPath(video string) string {
 	return strings.TrimSuffix(video, filepath.Ext(video)) + ".danmaku.ass"
 }
 
-func (a *App) prepareDanmaku(parent context.Context, subjectID int, epSort float64, video string, refresh bool) int {
+func (a *App) prepareDanmaku(parent context.Context, subjectID int, epSort float64, video string, refresh bool) (string, int) {
 	if a.configMgr == nil {
-		return 0
+		return "unavailable", 0
 	}
 	cfg := a.configMgr.Snapshot()
 	if !cfg.Danmaku.Enabled {
-		return 0
+		return "unavailable", 0
 	}
 	choice, err := a.loadDanmakuChoice(subjectID, epSort)
 	if err != nil {
 		a.Log("WARN", "读取弹幕选择失败: "+err.Error())
-		return 0
+		return "unavailable", 0
 	}
 	if choice.Kind == "skip" {
 		if err := os.Remove(danmakuPath(video)); err != nil && !os.IsNotExist(err) {
 			a.Log("WARN", "清理已禁用的弹幕失败: "+err.Error())
 		}
-		return 0
+		return "unavailable", 0
 	}
 	if !refresh && choice.Kind == "" {
 		if file, err := os.Open(danmakuPath(video)); err == nil {
@@ -51,7 +52,7 @@ func (a *App) prepareDanmaku(parent context.Context, subjectID int, epSort float
 			}
 			file.Close()
 			if scanner.Err() == nil && count > 0 {
-				return count
+				return "ready", count
 			}
 		}
 	}
@@ -62,10 +63,17 @@ func (a *App) prepareDanmaku(parent context.Context, subjectID int, epSort float
 	if err == nil {
 		count, err = a.downloadEpisodeDanmaku(ctx, source, subjectID, epSort, video, refresh)
 	}
+	if errors.Is(err, bilibili.ErrNoComments) {
+		a.Log("INFO", fmt.Sprintf("第 %g 集可保存的弹幕为 0 条", epSort))
+		return "empty", 0
+	}
 	if err != nil {
 		a.Log("WARN", fmt.Sprintf("第 %g 集弹幕未下载，视频可正常下载和播放: %v", epSort, err))
 	}
-	return count
+	if count == 0 {
+		return "unavailable", 0
+	}
+	return "ready", count
 }
 
 func (a *App) downloadEpisodeDanmaku(ctx context.Context, source danmakuSource, subjectID int, epSort float64, video string, refresh bool) (int, error) {
@@ -120,7 +128,8 @@ func (a *App) downloadEpisodeDanmaku(ctx context.Context, source danmakuSource, 
 	defer os.Remove(file.Name())
 	count, err := bilibili.WriteASS(file, comments)
 	closeErr := file.Close()
-	if err != nil {
+	empty := errors.Is(err, bilibili.ErrNoComments)
+	if err != nil && !empty {
 		return 0, err
 	}
 	if closeErr != nil {
@@ -151,6 +160,12 @@ func (a *App) downloadEpisodeDanmaku(ctx context.Context, source danmakuSource, 
 		if _, err := os.Stat(video); err != nil {
 			return 0, err
 		}
+	}
+	if empty {
+		if err := os.Remove(output); err != nil && !os.IsNotExist(err) {
+			return 0, err
+		}
+		return 0, bilibili.ErrNoComments
 	}
 	if err := os.Rename(file.Name(), output); err != nil {
 		return 0, err
