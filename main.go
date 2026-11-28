@@ -6,7 +6,10 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
 )
+
+const mainWindowClass = "UltimateAnimeMainWindow"
 
 //go:embed all:frontend/dist
 var assets embed.FS
@@ -24,6 +27,7 @@ func main() {
 			Assets: assets,
 		},
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
+		Windows:          &windows.Options{WindowClassName: mainWindowClass},
 		// 👇 加这两段
 		Debug: options.Debug{
 			OpenInspectorOnStartup: true, // 启动时自动打开 DevTools

@@ -58,11 +58,8 @@ func (a *App) prepareDanmaku(parent context.Context, subjectID int, epSort float
 	}
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
-	source, err := bilibili.NewClient(cfg.GlobalSettings.Proxy, cfg.Danmaku.BilibiliCookie)
-	var count int
-	if err == nil {
-		count, err = a.downloadEpisodeDanmaku(ctx, source, subjectID, epSort, video, refresh)
-	}
+	source := bilibili.NewClient(cfg.Danmaku.BilibiliCookie)
+	count, err := a.downloadEpisodeDanmaku(ctx, source, subjectID, epSort, video, refresh)
 	if errors.Is(err, bilibili.ErrNoComments) {
 		a.Log("INFO", fmt.Sprintf("第 %g 集可保存的弹幕为 0 条", epSort))
 		return "empty", 0

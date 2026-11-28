@@ -1,5 +1,11 @@
 # Additional third-party notices
 
+## Windows mpv bundle
+
+The embedded Windows build packages a separate mpv executable supplied at build time. The local build uses mpv v0.40.0-480-g72dbcf119. See its [source revision and license](https://github.com/mpv-player/mpv/tree/72dbcf119). The executable's build and library notices follow the supplied mpv distribution.
+
+ArtCNN C4F32 is distributed under the MIT license. The copyright and license are included in [the shader](player/config/shaders/ArtCNN_C4F32.glsl).
+
 ## qrcode-generator 2.0.4
 
 Source: https://github.com/kazuhikoarase/qrcode-generator

@@ -8,7 +8,7 @@ import (
 )
 
 func TestManualSearchReturnsAllCandidatesWithoutAutomaticTitleFiltering(t *testing.T) {
-	client, _ := NewClient("", "")
+	client := NewClient("")
 	client.legacySearch = true
 	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Query().Get("page") != "2" || r.URL.Query().Get("search_type") != "video" {
@@ -23,7 +23,7 @@ func TestManualSearchReturnsAllCandidatesWithoutAutomaticTitleFiltering(t *testi
 }
 
 func TestDirectBVIDAndExplicitPartSelection(t *testing.T) {
-	client, _ := NewClient("", "")
+	client := NewClient("")
 	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path != "/x/web-interface/view" || r.URL.Query().Get("bvid") != "BV13x41117TL" {
 			t.Fatal(r.URL)
@@ -41,7 +41,7 @@ func TestDirectBVIDAndExplicitPartSelection(t *testing.T) {
 }
 
 func TestVideoSearchRejectsSeasonLinksWithoutNetwork(t *testing.T) {
-	c, _ := NewClient("", "")
+	c := NewClient("")
 	c.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) { t.Fatal(r.URL); return nil, nil })
 	for _, input := range []string{"ss123", "https://www.bilibili.com/bangumi/play/ep321"} {
 		if _, err := c.Search(context.Background(), input, "video", 1); err == nil {
@@ -51,7 +51,7 @@ func TestVideoSearchRejectsSeasonLinksWithoutNetwork(t *testing.T) {
 }
 
 func TestAutoVideoUsesExplicitEpisodeAndMatchingSeason(t *testing.T) {
-	c, _ := NewClient("", "")
+	c := NewClient("")
 	c.legacySearch = true
 	ambiguous := false
 	c.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {

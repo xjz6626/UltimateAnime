@@ -7,15 +7,23 @@
     <p v-if="!loading && !tasks.length && !error && !loadError" class="text-gray-400">暂无下载任务</p>
     <p v-if="tasks.length" class="mb-4 text-sm text-gray-400">暂停保留已完成的分块；取消清理未完成的本地缓存。PikPak 云端离线任务可能继续运行。</p>
     <div class="space-y-3">
-      <article v-for="task in tasks" :key="task.id" class="rounded-lg border border-gray-700 bg-gray-800 p-4">
-        <div class="flex flex-wrap items-center justify-between gap-2"><h2 class="font-bold">{{ task.name }} · 第 {{ task.ep_sort }} 集</h2><span :class="task.state === 'failed' ? 'text-red-300' : 'text-pink-300'">{{ states[task.state] || task.state }}</span></div>
+      <article v-for="task in tasks" :key="task.id" class="rounded-lg border border-gray-700 bg-gray-800 p-4" :class="canPlay(task) ? 'cursor-pointer hover:border-pink-600' : ''" @click="canPlay(task) && playTask(task)">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="font-bold">
+            <button v-if="canPlay(task)" type="button" :disabled="busy[task.id]" class="text-left hover:text-pink-300 focus-visible:text-pink-300 disabled:opacity-50" @click.stop="playTask(task)">
+              <span aria-hidden="true">▶</span> {{ task.name }} · 第 {{ task.ep_sort }} 集<span class="sr-only"> 播放</span>
+            </button>
+            <span v-else>{{ task.name }} · 第 {{ task.ep_sort }} 集</span>
+          </h2>
+          <span :class="task.state === 'failed' ? 'text-red-300' : 'text-pink-300'">{{ states[task.state] || task.state }}</span>
+        </div>
         <progress v-if="task.state === 'downloading'" :value="task.progress" max="100" class="my-3 w-full accent-pink-500" :aria-label="`第 ${task.ep_sort} 集下载进度`"></progress>
         <p v-if="task.state === 'downloading'" class="text-sm text-gray-300">{{ task.progress.toFixed(1) }}% · {{ formatSpeed(task.bytes_per_second) }}</p>
         <p v-if="['paused', 'interrupted'].includes(task.state)" class="mt-2 text-sm text-gray-300">上次进度 {{ task.progress.toFixed(1) }}%，继续时将校验已完成的分块。</p>
         <p v-if="task.state === 'cloud_pending'" class="mt-2 text-sm text-gray-400">正在跟踪已有云端任务，无需重复提交。</p>
         <p v-if="task.state !== 'removed'" class="mt-2 text-sm text-gray-400">弹幕：{{ danmakuStates[task.danmaku_state] || '等待视频任务' }}<span v-if="task.danmaku_state === 'ready' && task.danmaku_count > 0"> · 已下载 {{ task.danmaku_count }} 条</span></p>
         <p v-if="task.error" class="mt-2 break-words text-sm text-red-300">{{ task.error }}</p>
-        <div class="mt-3 flex flex-wrap gap-3">
+        <div class="mt-3 flex flex-wrap gap-3" @click.stop>
           <button v-if="['failed', 'interrupted', 'paused', 'cancelled', 'removed'].includes(task.state)" @click="control(task, RetryDownload)" :disabled="busy[task.id]" class="rounded bg-pink-700 px-4 py-2 disabled:opacity-50">{{ ['cancelled', 'removed'].includes(task.state) ? '重新下载' : '重试 / 继续' }}</button>
           <button v-if="['queued', 'cloud_pending', 'downloading'].includes(task.state)" @click="control(task, PauseDownload)" :disabled="busy[task.id]" class="rounded bg-gray-700 px-4 py-2 disabled:opacity-50">暂停</button>
           <button v-if="!['completed', 'removed', 'cancelled', 'cancelling'].includes(task.state)" @click="control(task, CancelDownload)" :disabled="busy[task.id]" class="rounded border border-gray-600 px-4 py-2 disabled:opacity-50">取消并清理缓存</button>
@@ -27,7 +35,7 @@
 </template>
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue';
-import { GetDownloadTasks, RetryDownload, PauseDownload, CancelDownload, RefreshEpisodeDanmaku, EventsOn } from '../api.js';
+import { GetDownloadTasks, RetryDownload, PauseDownload, CancelDownload, RefreshEpisodeDanmaku, PlayLocalEpisode, EventsOn, isWebMode } from '../api.js';
 const tasks = ref([]), error = ref(''), busy = ref({}), loadError = ref(''), loading = ref(true);
 function formatSpeed(bytes = 0) {
   const units = ['B/s', 'KiB/s', 'MiB/s', 'GiB/s'];
@@ -68,6 +76,15 @@ const control = async (task, action) => {
   finally { delete busy.value[task.id]; }
 };
 const refreshDanmaku = (task) => control(task, () => RefreshEpisodeDanmaku(task.subject_id, task.ep_sort));
+const canPlay = (task) => !isWebMode() && task.state === 'completed';
+const playTask = (task) => control(task, async () => {
+  const result = await PlayLocalEpisode(task.subject_id, task.ep_sort);
+  if (result === 'Error: FileMissing') {
+    await refresh();
+    return '本地视频已不存在，请重新下载';
+  }
+  return result;
+});
 onMounted(() => {
   stops = [EventsOn('download-task', (task) => {
     recentEvents.set(task.id, { task, version: ++eventVersion });

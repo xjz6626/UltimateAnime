@@ -1,5 +1,6 @@
 <template>
-  <div class="flex h-screen h-[100dvh] min-w-0 bg-gray-900 text-white font-sans" :class="isWebMode() ? 'flex-col lg:flex-row' : 'flex-row'">
+  <EmbeddedPlayer v-if="!isWebMode()" @active="playerActive = $event" />
+  <div v-show="!playerActive" class="flex h-screen h-[100dvh] min-w-0 bg-gray-900 text-white font-sans" :class="isWebMode() ? 'flex-col lg:flex-row' : 'flex-row'">
     <div class="w-64 shrink-0 flex-col border-r border-gray-700 bg-gray-800" :class="isWebMode() ? 'hidden lg:flex' : 'flex'">
       <div class="p-6 flex items-center justify-center border-b border-gray-700/50">
         <div class="w-8 h-8 bg-pink-600 rounded-lg flex items-center justify-center mr-3 shadow-lg shadow-pink-500/20">
@@ -79,8 +80,10 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { EventsOn, GetPikPakStatus, isWebMode } from './api'
 import DanmakuPicker from './components/DanmakuPicker.vue'
 import NextPlaybackBanner from './components/NextPlaybackBanner.vue'
+import EmbeddedPlayer from './components/EmbeddedPlayer.vue'
 
 const pikpakStatus = ref("未登录") 
+const playerActive = ref(false)
 
 const checkStatus = async () => {
   try {

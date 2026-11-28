@@ -52,15 +52,10 @@ type searchResult struct {
 	Author       string `json:"author"`
 }
 
-func NewClient(proxy, cookie string) (*Client, error) {
+func NewClient(cookie string) *Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if proxy != "" {
-		parsed, err := url.Parse(proxy)
-		if err != nil || parsed.Host == "" {
-			return nil, fmt.Errorf("B 站代理地址无效")
-		}
-		transport.Proxy = http.ProxyURL(parsed)
-	}
+	// Use the direct route even when HTTP(S)_PROXY is set on the host.
+	transport.Proxy = nil
 	jar, _ := cookiejar.New(nil)
 	base, _ := url.Parse("https://api.bilibili.com")
 	request := &http.Request{Header: http.Header{"Cookie": []string{cookie}}}
@@ -69,7 +64,7 @@ func NewClient(proxy, cookie string) (*Client, error) {
 		http:        &http.Client{Transport: transport, Jar: jar, Timeout: 12 * time.Second},
 		baseURL:     base.String(),
 		passportURL: "https://passport.bilibili.com",
-	}, nil
+	}
 }
 
 func (c *Client) Season(ctx context.Context, id int) (Season, error) {
@@ -216,6 +211,9 @@ func (c *Client) get(ctx context.Context, endpoint string, query url.Values) ([]
 		return nil, fmt.Errorf("B 站 %s 网络请求失败", endpoint)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		return nil, fmt.Errorf("B 站 %s HTTP 412：直连请求被拒绝，可在浏览器确认该视频能打开后再试", endpoint)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("B 站 %s HTTP %d", endpoint, resp.StatusCode)
 	}

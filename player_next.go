@@ -100,7 +100,7 @@ func (a *App) startNextPlayback(pending *NextPlayback) string {
 		if item.SubjectID == pending.SubjectID {
 			path := a.absoluteMediaPath(item.LocalFiles[fmt.Sprint(pending.Episode)])
 			if path != "" {
-				return a.launchLocalPlayerLocked(pending.SubjectID, pending.Episode, path, false)
+				return a.launchLocalPlayerLocked(pending.SubjectID, pending.Episode, path, episodePlaybackTitle(item, pending.Episode), false)
 			}
 		}
 	}

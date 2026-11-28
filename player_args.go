@@ -58,18 +58,21 @@ func parsePlayerArgs(value string) ([]string, error) {
 	return args, nil
 }
 
-func (a *App) playerExecutable(configured string) string {
+func (a *App) playerExecutable(configured string) (string, error) {
 	if configured != "" {
 		if !filepath.IsAbs(configured) && strings.ContainsAny(configured, `/\`) {
-			return filepath.Join(a.dataDir(), configured)
+			return filepath.Join(a.dataDir(), configured), nil
 		}
-		return configured
+		return configured, nil
+	}
+	if len(bundledMPV) != 0 {
+		return prepareBundledMPV()
 	}
 	for _, relative := range []string{"mpv.exe", filepath.Join("bin", "mpv.exe")} {
 		path := filepath.Join(a.dataDir(), relative)
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-			return path
+			return path, nil
 		}
 	}
-	return "mpv"
+	return "mpv", nil
 }

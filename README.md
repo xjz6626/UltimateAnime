@@ -40,7 +40,7 @@
 * **智能文件识别**：自动处理下载任务中的文件夹结构，智能定位视频主文件。
 
 ### 4. 🎬 极致播放体验
-* **MPV 深度整合**：调用本地高性能 MPV 播放器，支持 4K/HDR。
+* **MPV 播放**：Windows 在主窗口内播放，内置构建附带 Vulkan 和 ArtCNN C4F32 放大配置。详情页、继续观看和已完成的下载任务都可以起播。
 * **双模式播放**：
     * **在线流式**：直接播放 PikPak 云端文件。
     * **本地播放**：自动检测已下载到本地的文件，优先本地播放。
@@ -169,10 +169,10 @@ chmod +x install.sh
    - 创建应用获取 Access Token
    - 在设置中填入 Token
 
-3. **MPV 播放器**（推荐）
-   - 下载并安装 [MPV](https://mpv.io/installation/)
-   - 在设置中填入 mpv.exe 的完整路径
-   - 或将 mpv 添加到系统环境变量
+3. **MPV 播放器**
+   - Windows 内置版将设置中的 MPV 路径留空即可使用。也可填入自定义 `mpv.exe` 的完整路径。
+   - Linux 和普通开发构建可安装 [MPV](https://mpv.io/installation/) 并将其加入 `PATH`。
+   - 在 Windows 上运行 `./scripts/build-windows.ps1 -MpvExecutable 'D:/program/mpv/mpv.exe'`，将指定的 x64 MPV 与 `player/config` 一起打包进 `build/bin/UltimateAnime-embedded.exe`。
 
 4. **HTTP 代理**（可选）
    - 如果无法访问 Bangumi 或 Anime Garden

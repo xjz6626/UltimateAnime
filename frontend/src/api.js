@@ -36,6 +36,9 @@ export const SaveEpisodeMagnet = (id, episode, magnet) => invoke('SaveEpisodeMag
 export const DownloadEpisode = (id, episode, magnet) => invoke('DownloadEpisode', id, episode, magnet);
 export const PlayMagnet = (magnet) => invoke('PlayMagnet', magnet);
 export const PlayLocalEpisode = (id, episode) => invoke('PlayLocalEpisode', id, episode);
+export const GetEmbeddedPlayback = () => invoke('GetEmbeddedPlayback');
+export const StopEmbeddedPlayback = () => invoke('StopEmbeddedPlayback');
+export const ToggleEmbeddedFullscreen = () => invoke('ToggleEmbeddedFullscreen');
 export const RestartLocalEpisode = (id, episode) => invoke('RestartLocalEpisode', id, episode);
 export const GetContinueWatching = () => invoke('GetContinueWatching');
 export const HideContinueWatching = (id, episode) => invoke('HideContinueWatching', id, episode);

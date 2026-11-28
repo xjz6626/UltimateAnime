@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -44,6 +43,7 @@ type App struct {
 	workCancel          context.CancelFunc
 	playerMu            sync.Mutex
 	playerSessions      map[string]*playerSession
+	embeddedPlayer      *embeddedPlayback
 	nextPlayback        *NextPlayback
 	nextPlaybackCancel  context.CancelFunc
 	calendarMu          sync.Mutex
@@ -1029,6 +1029,7 @@ func (a *App) playLocalEpisode(subjectID int, epSort float64, restart bool) stri
 		return "Error: " + loadErr.Error()
 	}
 	var filePath string
+	var title string
 	found := false
 
 	for _, v := range list {
@@ -1037,6 +1038,7 @@ func (a *App) playLocalEpisode(subjectID int, epSort float64, restart bool) stri
 				epKey := fmt.Sprintf("%v", epSort)
 				filePath = v.LocalFiles[epKey]
 				if filePath != "" {
+					title = episodePlaybackTitle(v, epSort)
 					found = true
 				}
 			}
@@ -1065,7 +1067,7 @@ func (a *App) playLocalEpisode(subjectID int, epSort float64, restart bool) stri
 		return "Error: FileMissing"
 	}
 
-	return a.launchLocalPlayer(subjectID, epSort, filePath, restart)
+	return a.launchLocalPlayer(subjectID, epSort, filePath, title, restart)
 }
 
 // PlayMagnet 添加磁力并调用 MPV 播放
@@ -1083,42 +1085,7 @@ func (a *App) PlayMagnet(magnet string) string {
 		return fmt.Sprintf("Error: 获取播放链接失败 %v", err)
 	}
 
-	// 启动 MPV
-	a.Log("INFO", "启动 MPV 播放器...")
-
-	// 优先使用配置中的 MPV 路径
-	playerSettings := a.configMgr.Snapshot().Player
-	mpvPath := a.playerExecutable(playerSettings.MPVPath)
-
-	// 构造参数
-	// 使用 --force-window 确保窗口显示
-	// 使用 --http-header-fields 设置 User-Agent，防止 403
-	args := []string{playUrl, "--force-window", "--http-header-fields=User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"}
-
-	if playerSettings.MPVArgs != "" {
-		userArgs, err := parsePlayerArgs(playerSettings.MPVArgs)
-		if err != nil {
-			return "Error: " + err.Error()
-		}
-		args = append(args, userArgs...)
-	}
-
-	cmd := exec.Command(mpvPath, args...)
-
-	// 设置工作目录，确保能读取到 input.conf
-	cmd.Dir = a.dataDir()
-
-	// 绑定输出以便调试
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Start(); err != nil {
-		a.Log("ERROR", fmt.Sprintf("启动 MPV 失败: %v", err))
-		return fmt.Sprintf("Error: 启动 MPV 失败 %v", err)
-	}
-
-	go cmd.Wait()
-	return "Success"
+	return a.launchStreamPlayer(playUrl, fileName)
 }
 
 // GetBlockedAccounts 获取当前被封禁的账号列表

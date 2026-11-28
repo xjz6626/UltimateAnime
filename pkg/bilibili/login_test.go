@@ -10,7 +10,7 @@ import (
 )
 
 func TestQRLoginUsesBilibiliDomainAndSavesHeaderCookies(t *testing.T) {
-	client, _ := NewClient("", "")
+	client := NewClient("")
 	codes := []int{86101, 86090, 0}
 	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "passport.bilibili.com" {
@@ -53,7 +53,7 @@ func TestQRLoginUsesBilibiliDomainAndSavesHeaderCookies(t *testing.T) {
 func stringInt(value int) string { data, _ := json.Marshal(value); return string(data) }
 
 func TestQRLoginRejectsForeignURLAndIncompleteSuccess(t *testing.T) {
-	client, _ := NewClient("", "")
+	client := NewClient("")
 	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(r.URL.Path, "/generate") {
 			return response(`{"code":0,"data":{"qrcode_key":"x","url":"https://attacker.example/scan"}}`), nil
@@ -69,7 +69,7 @@ func TestQRLoginRejectsForeignURLAndIncompleteSuccess(t *testing.T) {
 }
 
 func TestQRLoginExpiration(t *testing.T) {
-	client, _ := NewClient("", "")
+	client := NewClient("")
 	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return response(`{"code":0,"data":{"code":86038}}`), nil
 	})

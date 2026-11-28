@@ -98,7 +98,7 @@
         </h2>
         <div class="space-y-4">
            <div>
-            <label class="block text-sm text-gray-400 mb-1">MPV 路径 <span class="text-xs text-gray-500">(mpv.exe 的完整路径)</span></label>
+            <label class="block text-sm text-gray-400 mb-1">自定义 MPV 路径 <span class="text-xs text-gray-500">(留空使用内置或系统 MPV)</span></label>
             <div class="flex gap-2">
                 <input v-model="config.player.mpv_path" type="text" class="flex-1 bg-gray-900 border border-gray-700 rounded p-2.5 text-white focus:border-pink-500 focus:outline-none transition-colors" placeholder="例如: C:\Program Files\MPV\mpv.exe">
                 <!-- 暂时不做文件选择器，让用户手动填 -->
@@ -107,7 +107,7 @@
            <div>
             <label class="block text-sm text-gray-400 mb-1">启动参数 <span class="text-xs text-gray-500">(可选)</span></label>
             <input v-model="config.player.mpv_args" type="text" class="w-full bg-gray-900 border border-gray-700 rounded p-2.5 text-white focus:border-pink-500 focus:outline-none transition-colors" placeholder="例如: --fullscreen --volume=50">
-            <p class="mt-2 text-xs text-gray-400">本地播放自动保存进度，下次从上次位置继续。IPC、起播位置与初始暂停参数由应用管理。</p>
+            <p class="mt-2 text-xs text-gray-400">本地播放自动保存进度，下次从上次位置继续。窗口、IPC、起播位置与初始暂停参数由应用管理。</p>
           </div>
           <label class="flex items-start gap-3">
             <input v-model="config.player.auto_next" type="checkbox" class="mt-1 accent-pink-500">

@@ -51,6 +51,24 @@ test('snapshot failure is not presented as an empty download history', async () 
   } finally { view.dispose(); }
 });
 
+test('clicking a completed download starts playback for its recorded episode', async () => {
+  const calls = [];
+  const view = await mountComponent('../views/Downloads.vue', {
+    GetDownloadTasks: async () => [{ ...task(1, 'completed'), ep_sort: 2.5 }, task(2)],
+    PlayLocalEpisode: async (...args) => { calls.push(args); return 'Success'; },
+    RefreshEpisodeDanmaku: async (...args) => { calls.push(['danmaku', ...args]); return 'Success'; },
+  });
+  try {
+    const completed = view.find(el => el.type === 'article' && view.text(el).includes('作品1'));
+    const downloading = view.find(el => el.type === 'article' && view.text(el).includes('作品2'));
+    await downloading.props.onClick();
+    await completed.props.onClick();
+    await view.button('重新获取弹幕').props.onClick();
+    assert.deepEqual(calls, [[1, 2.5], ['danmaku', 1, 2.5]]);
+    assert.deepEqual(view.errors, []);
+  } finally { view.dispose(); }
+});
+
 test('next episode banner ignores old snapshot and late cancellation of a different countdown', async () => {
   const snapshot = deferred(), cancel = deferred();
   const pending = ep => ({ subject_id: 42, ep_sort: ep, starts_at: new Date(Date.now() + 8000).toISOString() });

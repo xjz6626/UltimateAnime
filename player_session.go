@@ -8,9 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -27,6 +25,7 @@ type mpvEvent struct {
 	Reason    string          `json:"reason"`
 	Error     string          `json:"error"`
 	RequestID int             `json:"request_id"`
+	FileError string          `json:"file_error"`
 }
 
 type playbackTracker struct {
@@ -109,13 +108,13 @@ func (t *playbackTracker) consume(event mpvEvent, now time.Time) (flush, ended, 
 	return
 }
 
-func (a *App) launchLocalPlayer(subjectID int, episode float64, path string, restart bool) string {
+func (a *App) launchLocalPlayer(subjectID int, episode float64, path, title string, restart bool) string {
 	a.playerMu.Lock()
 	defer a.playerMu.Unlock()
-	return a.launchLocalPlayerLocked(subjectID, episode, path, restart)
+	return a.launchLocalPlayerLocked(subjectID, episode, path, title, restart)
 }
 
-func (a *App) launchLocalPlayerLocked(subjectID int, episode float64, path string, restart bool) string {
+func (a *App) launchLocalPlayerLocked(subjectID int, episode float64, path, title string, restart bool) string {
 	if a.taskContext().Err() != nil {
 		return "Error: 应用正在退出"
 	}
@@ -131,15 +130,9 @@ func (a *App) launchLocalPlayerLocked(subjectID int, episode float64, path strin
 	}
 	a.cancelNextLocked()
 	settings := a.configMgr.Snapshot().Player
-	userArgs, err := parsePlayerArgs(settings.MPVArgs)
+	userArgs, err := managedPlayerArgs(settings.MPVArgs)
 	if err != nil {
 		return "Error: " + err.Error()
-	}
-	// IPC and start position are managed; avoid silently overriding user options.
-	for _, arg := range userArgs {
-		if strings.HasPrefix(arg, "--input-ipc-") || strings.HasPrefix(arg, "--playlist") {
-			return "Error: 播放进度模式不支持自定义 IPC 或播放列表参数"
-		}
 	}
 	version, err := mediaVersion(path)
 	if err != nil {
@@ -173,13 +166,19 @@ func (a *App) launchLocalPlayerLocked(subjectID int, episode float64, path strin
 	}
 	args := append([]string{"--force-window"}, userArgs...)
 	args = append(args, a.localDanmakuArgs(path)...)
-	args = append(args, "--input-ipc-server="+address, "--pause=yes", "--start="+fmt.Sprintf("%.3f", position), "--", path)
-	cmd := exec.Command(a.playerExecutable(settings.MPVPath), args...)
-	cmd.Dir = a.dataDir()
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		os.RemoveAll(directory)
+	args = append(args, "--pause=yes", "--start="+fmt.Sprintf("%.3f", position))
+	if settings.AutoNext {
+		args = append(args, "--keep-open=no")
+	}
+	cmd, player, err := a.playerCommand(settings, title, address, args, path)
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		if player != nil {
+			player.surface.close()
+		}
+		os.Remove(directory)
 		return fmt.Sprintf("Error: 启动 MPV 失败: %v", err)
 	}
 	// Install the new session before accepting progress from it.
@@ -196,28 +195,41 @@ func (a *App) launchLocalPlayerLocked(subjectID int, episode float64, path strin
 	if result != "Success" {
 		cmd.Process.Kill()
 		cmd.Wait()
-		os.RemoveAll(directory)
+		if player != nil {
+			player.surface.close()
+		}
+		os.Remove(directory)
 		return result
 	}
 	ctx, cancel := context.WithCancel(a.taskContext())
 	session := &playerSession{cancel: cancel, done: make(chan struct{}), id: progress.SessionID}
 	a.playerSessions[key] = session
 	processDone := make(chan struct{})
+	if player != nil {
+		processDone = player.processDone
+		a.registerEmbeddedPlayerLocked(cmd, player, false)
+	}
 	go func() { _ = cmd.Wait(); close(processDone) }()
 	go func() {
 		defer close(session.done)
 		defer cancel()
 		defer os.RemoveAll(directory)
 		normal, completed, err := a.trackLocalPlayer(ctx, processDone, address, path, subjectID, episode, progress)
-		if err != nil {
+		if err != nil && ctx.Err() == nil && (player == nil || !player.stopping.Load()) {
 			// This process was started paused; don't leave a stalled player behind.
 			_ = cmd.Process.Kill()
 			a.Log("ERROR", err.Error())
-			if ctx.Err() == nil {
-				a.emit("playback-error", err.Error())
+			a.emit("playback-error", err.Error())
+		}
+		if player != nil {
+			select {
+			case <-processDone:
+			case <-time.After(500 * time.Millisecond):
+				_ = cmd.Process.Kill()
 			}
 		}
 		a.playerMu.Lock()
+		a.releaseEmbeddedPlayerLocked(player)
 		if a.playerSessions[key] == session {
 			delete(a.playerSessions, key)
 		}
@@ -232,33 +244,21 @@ func (a *App) launchLocalPlayerLocked(subjectID int, episode float64, path strin
 func (a *App) trackLocalPlayer(ctx context.Context, processDone <-chan struct{}, address, path string, subjectID int, episode float64, progress PlaybackProgress) (bool, bool, error) {
 	connectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var conn io.ReadWriteCloser
-	var err error
-	for {
-		conn, err = dialPlayerIPC(connectCtx, address)
-		if err == nil {
-			break
-		}
-		select {
-		case <-connectCtx.Done():
-			return false, false, fmt.Errorf("无法连接 MPV 播放进度接口: %w", err)
-		case <-processDone:
-			a.Log("WARN", "MPV 在连接播放进度接口前退出")
-			return false, false, fmt.Errorf("MPV 在连接播放进度接口前退出，请检查播放器路径与参数")
-		case <-time.After(30 * time.Millisecond):
-		}
+	conn, err := connectPlayerIPC(connectCtx, processDone, address)
+	if err != nil {
+		return false, false, err
 	}
 	defer conn.Close()
 	stopClose := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stopClose()
 	writer := json.NewEncoder(conn)
-	for id, name := range []string{"path", "duration", "time-pos", "pause", "seeking", "speed"} {
+	for id, name := range []string{"path", "duration", "time-pos", "pause", "seeking", "speed", "eof-reached"} {
 		if err := writer.Encode(map[string]any{"command": []any{"observe_property", id + 1, name}, "request_id": id + 1}); err != nil {
 			a.Log("ERROR", "订阅播放进度失败: "+err.Error())
 			return false, false, fmt.Errorf("订阅播放进度失败: %w", err)
 		}
 	}
-	if err := writer.Encode(map[string]any{"command": []any{"set_property", "pause", false}, "request_id": 7}); err != nil {
+	if err := writer.Encode(map[string]any{"command": []any{"set_property", "pause", false}}); err != nil {
 		return false, false, fmt.Errorf("恢复播放失败: %w", err)
 	}
 	normal, completed := a.consumePlayerStream(ctx, conn, subjectID, episode, path, progress)
@@ -284,6 +284,12 @@ func (a *App) consumePlayerStream(ctx context.Context, stream io.Reader, subject
 		savedPosition = tracker.progress.Position
 		return true
 	}
+	finish := func() {
+		normal = true
+		if !completed && tracker.pathConfirmed && tracker.progress.Duration > 0 && watchedDuration(tracker.progress) >= tracker.progress.Duration*0.9 && tracker.progress.Position >= tracker.progress.Duration*0.9 {
+			completed = save(true)
+		}
+	}
 	scanner := bufio.NewScanner(stream)
 	scanner.Buffer(make([]byte, 4096), 1024*1024)
 	for scanner.Scan() {
@@ -294,25 +300,35 @@ func (a *App) consumePlayerStream(ctx context.Context, stream io.Reader, subject
 		if event.RequestID > 0 && event.Error != "" && event.Error != "success" {
 			a.Log("WARN", "MPV 命令失败: "+event.Error)
 		}
+		if event.Event == "end-file" && event.Reason == "error" {
+			a.emit("playback-error", "MPV 无法播放视频: "+event.FileError)
+		}
+		if event.Event == "property-change" && event.Name == "eof-reached" && string(event.Data) == "true" && tracker.pathConfirmed {
+			// With keep-open mpv holds the last frame without emitting end-file.
+			finish()
+		}
 		flush, ended, eof := tracker.consume(event, time.Now())
 		if ended {
-			normal = eof
-			completed = eof && tracker.pathConfirmed && tracker.progress.Duration > 0 && watchedDuration(tracker.progress) >= tracker.progress.Duration*0.9 && tracker.progress.Position >= tracker.progress.Duration*0.9
-			if !save(completed) {
-				completed = false
+			if eof {
+				finish()
+			}
+			if !completed {
+				save(false)
 			}
 			return normal, completed
 		}
-		if flush || time.Since(lastSave) >= 5*time.Second && math.Abs(tracker.progress.Position-savedPosition) >= 0.1 {
+		if !completed && (flush || time.Since(lastSave) >= 5*time.Second && math.Abs(tracker.progress.Position-savedPosition) >= 0.1) {
 			save(false)
 		}
 		if ctx.Err() != nil {
 			break
 		}
 	}
-	save(false)
+	if !completed {
+		save(false)
+	}
 	if err := scanner.Err(); err != nil && ctx.Err() == nil {
 		a.Log("WARN", "MPV 进度连接已断开: "+err.Error())
 	}
-	return false, false
+	return normal, completed
 }

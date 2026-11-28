@@ -31,7 +31,7 @@ func (a *App) newBilibiliClient() (*bilibili.Client, error) {
 		return nil, fmt.Errorf("配置尚未初始化")
 	}
 	cfg := a.configMgr.Snapshot()
-	return bilibili.NewClient(cfg.GlobalSettings.Proxy, cfg.Danmaku.BilibiliCookie)
+	return bilibili.NewClient(cfg.Danmaku.BilibiliCookie), nil
 }
 
 func (a *App) StartBilibiliLogin() (bilibili.QRChallenge, error) {
@@ -41,10 +41,7 @@ func (a *App) StartBilibiliLogin() (bilibili.QRChallenge, error) {
 	a.bilibiliLoginMu.Lock()
 	defer a.bilibiliLoginMu.Unlock()
 	a.bilibiliLogin = nil
-	client, err := bilibili.NewClient(a.configMgr.GetProxy(), "")
-	if err != nil {
-		return bilibili.QRChallenge{}, err
-	}
+	client := bilibili.NewClient("")
 	ctx, cancel := a.bilibiliContext()
 	defer cancel()
 	challenge, err := client.GenerateQRCode(ctx)

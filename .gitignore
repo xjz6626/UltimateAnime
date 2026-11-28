@@ -47,3 +47,4 @@ downloads.json.bak
 *.ua.part
 *.ua.resume.json
 *.ua.resume.json.bak
+/player/runtime/mpv.exe.gz

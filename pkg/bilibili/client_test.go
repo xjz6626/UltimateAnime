@@ -22,11 +22,16 @@ func response(body string) *http.Response {
 	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 }
 
-func TestVideoSearchInitializesDeviceAndSignsRequests(t *testing.T) {
-	client, err := NewClient("", "SESSDATA=private-value")
-	if err != nil {
-		t.Fatal(err)
+func TestClientUsesDirectTransport(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+	client := NewClient("")
+	if client.http.Transport.(*http.Transport).Proxy != nil {
+		t.Fatal("Bilibili transport must not inherit an HTTP proxy")
 	}
+}
+
+func TestVideoSearchInitializesDeviceAndSignsRequests(t *testing.T) {
+	client := NewClient("SESSDATA=private-value")
 	calls := map[string]int{}
 	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls[r.URL.Path]++
@@ -79,7 +84,7 @@ func TestWBISignatureKnownVector(t *testing.T) {
 }
 
 func TestSearchFallsBackToPublicLegacyEndpoint(t *testing.T) {
-	client, _ := NewClient("", "")
+	client := NewClient("")
 	client.wbiKey = "already-initialized-wbi-key"
 	wbiCalls, legacyCalls := 0, 0
 	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -144,7 +149,7 @@ func TestCommentsDecodePlainAndCompressedXML(t *testing.T) {
 				_, _ = io.WriteString(compressor, xml)
 				_ = compressor.Close()
 			}
-			client, _ := NewClient("", "")
+			client := NewClient("")
 			client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				if r.URL.Query().Get("oid") != "123" {
 					t.Fatal(r.URL)
@@ -164,7 +169,7 @@ func TestCommentsDecodePlainAndCompressedXML(t *testing.T) {
 }
 
 func TestClientRejectsAPIErrorAndCancelledRequests(t *testing.T) {
-	client, _ := NewClient("", "")
+	client := NewClient("")
 	client.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return response(`{"code":-412,"message":"private-error-text"}`), nil
 	})
