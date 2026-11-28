@@ -16,6 +16,9 @@ import (
 //go:embed player/config
 var mpvConfig embed.FS
 
+//go:embed player/upscaling-notice.lua
+var upscalingNoticeScript []byte
+
 var prepareBundledMPV = sync.OnceValues(unpackBundledMPV)
 
 func unpackBundledMPV() (string, error) {
@@ -88,4 +91,39 @@ func unpackBundledMPV() (string, error) {
 		}
 	}
 	return executable, nil
+}
+
+func prepareUpscalingNoticeScript() (string, error) {
+	cacheDir, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	root := filepath.Join(cacheDir, "UltimateAnime", "scripts")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return "", err
+	}
+	hash := sha256.Sum256(upscalingNoticeScript)
+	path := filepath.Join(root, fmt.Sprintf("upscaling-notice-%x.lua", hash[:8]))
+	if contents, err := os.ReadFile(path); err == nil && bytes.Equal(contents, upscalingNoticeScript) {
+		return path, nil
+	}
+	staging, err := os.CreateTemp(root, ".upscaling-notice-")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(staging.Name())
+	if _, err := staging.Write(upscalingNoticeScript); err != nil {
+		staging.Close()
+		return "", err
+	}
+	if err := staging.Close(); err != nil {
+		return "", err
+	}
+	if err := os.Rename(staging.Name(), path); err != nil {
+		if contents, readErr := os.ReadFile(path); readErr == nil && bytes.Equal(contents, upscalingNoticeScript) {
+			return path, nil
+		}
+		return "", err
+	}
+	return path, nil
 }

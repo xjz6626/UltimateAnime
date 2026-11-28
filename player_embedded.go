@@ -120,6 +120,12 @@ func (a *App) playerCommand(settings config.PlayerSettings, title, address strin
 	if err != nil {
 		return nil, nil, fmt.Errorf("准备内置 MPV 失败: %w", err)
 	}
+	noticeScript, err := prepareUpscalingNoticeScript()
+	if err != nil {
+		a.Log("WARN", "无法准备 AI 超分提示脚本: "+err.Error())
+	} else {
+		args = append(args, "--script="+noticeScript)
+	}
 	var player *embeddedPlayback
 	if a.ctx != nil && supportsEmbeddedPlayer {
 		surface, err := createPlayerSurface()
