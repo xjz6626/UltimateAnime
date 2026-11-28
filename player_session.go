@@ -164,7 +164,7 @@ func (a *App) launchLocalPlayerLocked(subjectID int, episode float64, path, titl
 	if progress.Duration > 0 {
 		position = min(position, max(0, progress.Duration-0.1))
 	}
-	args := append([]string{"--force-window"}, userArgs...)
+	args := append([]string{"--force-window", "--fullscreen=yes"}, userArgs...)
 	args = append(args, a.localDanmakuArgs(path)...)
 	args = append(args, "--pause=yes", "--start="+fmt.Sprintf("%.3f", position))
 	if settings.AutoNext {

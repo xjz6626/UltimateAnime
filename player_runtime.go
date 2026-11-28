@@ -127,3 +127,24 @@ func prepareUpscalingNoticeScript() (string, error) {
 	}
 	return path, nil
 }
+
+func prepareMPVLogFile() (string, error) {
+	cacheDir, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	root := filepath.Join(cacheDir, "UltimateAnime", "logs")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return "", err
+	}
+	file, err := os.CreateTemp(root, "mpv-playback-*.log")
+	if err != nil {
+		return "", err
+	}
+	path := file.Name()
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", err
+	}
+	return path, nil
+}

@@ -120,6 +120,12 @@ func (a *App) playerCommand(settings config.PlayerSettings, title, address strin
 	if err != nil {
 		return nil, nil, fmt.Errorf("准备内置 MPV 失败: %w", err)
 	}
+	if logPath, err := prepareMPVLogFile(); err != nil {
+		a.Log("WARN", "无法创建 MPV 调试日志: "+err.Error())
+	} else {
+		args = append(args, "--log-file="+logPath, "--msg-level=all=debug")
+		a.Log("INFO", "MPV 调试日志: "+logPath)
+	}
 	noticeScript, err := prepareUpscalingNoticeScript()
 	if err != nil {
 		a.Log("WARN", "无法准备 AI 超分提示脚本: "+err.Error())
@@ -238,7 +244,7 @@ func (a *App) launchStreamPlayer(url, title string) string {
 	if err != nil {
 		return "Error: " + err.Error()
 	}
-	args = append([]string{"--force-window", "--http-header-fields=User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"}, args...)
+	args = append([]string{"--force-window", "--fullscreen=yes", "--http-header-fields=User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"}, args...)
 	var directory, address string
 	if a.ctx != nil && supportsEmbeddedPlayer {
 		directory, err = os.MkdirTemp("", "ua-mpv-")
