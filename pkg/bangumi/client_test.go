@@ -71,3 +71,50 @@ func TestNextRequestHasNoTokenAfterClear(t *testing.T) {
 		t.Fatalf("authorization: %q", headers)
 	}
 }
+
+func TestEveryEndpointRejectsHTTPFailures(t *testing.T) {
+	for _, status := range []int{302, 401, 404, 429, 500} {
+		calls := []struct {
+			name string
+			call func(*BangumiClient) error
+		}{
+			{"calendar", func(c *BangumiClient) error { _, err := c.GetCalendar(); return err }},
+			{"search", func(c *BangumiClient) error { _, err := c.SearchSubject("test"); return err }},
+			{"subject", func(c *BangumiClient) error { _, err := c.GetSubject(1); return err }},
+			{"detail", func(c *BangumiClient) error { _, err := c.GetSubjectDetail(1); return err }},
+			{"collection", func(c *BangumiClient) error { _, err := c.GetUserCollection("me"); return err }},
+			{"episodes", func(c *BangumiClient) error { _, err := c.GetSubjectEpisodes(1); return err }},
+			{"update", func(c *BangumiClient) error { return c.UpdateCollectionStatus(1, 3) }},
+		}
+		for _, tc := range calls {
+			t.Run(tc.name+strconv.Itoa(status), func(t *testing.T) {
+				client := NewClient("", "")
+				client.client.SetTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":"failure"}`)), Request: r}, nil
+				}))
+				if err := tc.call(client); err == nil || !strings.Contains(err.Error(), strconv.Itoa(status)) {
+					t.Fatalf("HTTP failure hidden: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestSearchAndCollectionEscapePathParameters(t *testing.T) {
+	client := NewClient("", "")
+	value := "a/b ?#中文%"
+	var paths []string
+	client.client.SetTransport(roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		paths = append(paths, r.URL.EscapedPath())
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+	}))
+	if _, err := client.SearchSubject(value); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.GetUserCollection(value); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 2 || paths[0] != "/search/subject/"+url.PathEscape(value) || paths[1] != "/v0/users/"+url.PathEscape(value)+"/collections" {
+		t.Fatalf("unescaped paths: %v", paths)
+	}
+}

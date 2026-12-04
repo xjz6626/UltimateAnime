@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -26,17 +27,21 @@ type downloadJob struct {
 }
 
 type PikPakClient struct {
-	authMu       sync.Mutex
-	Client       *resty.Client
-	Username     string
-	Password     string
-	AccessToken  string
-	RefreshToken string
-	DeviceID     string
-	UserAgent    string
-	CaptchaToken string
-	UserID       string
-	ProxyAddr    string // 新增：保存代理地址
+	streamMu        sync.Mutex
+	streamTransport *http.Transport
+	streamProxy     string
+	streamServer    *http.Server
+	authMu          contextMutex
+	Client          *resty.Client
+	Username        string
+	Password        string
+	AccessToken     string
+	RefreshToken    string
+	DeviceID        string
+	UserAgent       string
+	CaptchaToken    string
+	UserID          string
+	ProxyAddr       string // 新增：保存代理地址
 }
 
 func NewPikPakClient(username, password, proxy string) *PikPakClient {
@@ -62,17 +67,23 @@ func NewPikPakClient(username, password, proxy string) *PikPakClient {
 }
 
 func (d *PikPakClient) request(url string, method string, callback func(req *resty.Request), resp interface{}) ([]byte, error) {
-	d.authMu.Lock()
+	return d.requestContext(context.Background(), url, method, callback, resp)
+}
+
+func (d *PikPakClient) requestContext(ctx context.Context, url string, method string, callback func(req *resty.Request), resp interface{}) ([]byte, error) {
+	if err := d.authMu.LockContext(ctx); err != nil {
+		return nil, err
+	}
 	defer d.authMu.Unlock()
 	d.CaptchaToken = ""
 	defer func() { d.CaptchaToken = "" }()
-	return d.requestLocked(url, method, callback, resp)
+	return d.requestLockedContext(ctx, url, method, callback, resp)
 }
 
-func (d *PikPakClient) requestLocked(url string, method string, callback func(req *resty.Request), resp interface{}) ([]byte, error) {
+func (d *PikPakClient) requestLockedContext(ctx context.Context, url string, method string, callback func(req *resty.Request), resp interface{}) ([]byte, error) {
 	authRetried, captchaRetried := false, false
 	for {
-		req := d.Client.R()
+		req := d.Client.R().SetContext(ctx)
 
 		// 动态 User-Agent 逻辑 (复刻 Python get_headers)
 		// 如果有 CaptchaToken，则使用 Android UA；否则使用默认 (Chrome) UA
@@ -110,14 +121,14 @@ func (d *PikPakClient) requestLocked(url string, method string, callback func(re
 		}
 		if (apiError.ErrorCode == 4122 || apiError.ErrorCode == 4121 || apiError.ErrorCode == 16) && !authRetried {
 			authRetried = true
-			if loginErr := d.loginLocked(); loginErr != nil {
+			if loginErr := d.loginLockedContext(ctx); loginErr != nil {
 				return nil, fmt.Errorf("PikPak 重新登录失败: %w", loginErr)
 			}
 			continue
 		}
 		if apiError.ErrorCode == 9 && !captchaRetried {
 			captchaRetried = true
-			if captchaErr := d.refreshCaptchaLocked(GetAction(method, url)); captchaErr != nil {
+			if captchaErr := d.refreshCaptchaLockedContext(ctx, GetAction(method, url)); captchaErr != nil {
 				return nil, fmt.Errorf("PikPak 验证码刷新失败: %w", captchaErr)
 			}
 			continue
@@ -130,18 +141,24 @@ func (d *PikPakClient) requestLocked(url string, method string, callback func(re
 }
 
 func (d *PikPakClient) TriggerCaptcha(action string, meta map[string]string) error {
-	d.authMu.Lock()
-	defer d.authMu.Unlock()
-	return d.triggerCaptchaLocked(action, meta)
+	return d.TriggerCaptchaContext(context.Background(), action, meta)
 }
 
-func (d *PikPakClient) triggerCaptchaLocked(action string, meta map[string]string) error {
+func (d *PikPakClient) TriggerCaptchaContext(ctx context.Context, action string, meta map[string]string) error {
+	if err := d.authMu.LockContext(ctx); err != nil {
+		return err
+	}
+	defer d.authMu.Unlock()
+	return d.triggerCaptchaLockedContext(ctx, action, meta)
+}
+
+func (d *PikPakClient) triggerCaptchaLockedContext(ctx context.Context, action string, meta map[string]string) error {
 	param := CaptchaTokenRequest{
 		Action: action, CaptchaToken: d.CaptchaToken, ClientID: AndroidClientID, DeviceID: d.DeviceID, Meta: meta, RedirectUri: "xlaccsdk01://xbase.cloud/callback?state=harbor",
 	}
 	var e ErrResp
 	var resp CaptchaTokenResponse
-	response, err := d.Client.R().SetBody(param).SetQueryParam("client_id", AndroidClientID).SetError(&e).SetResult(&resp).SetHeader("User-Agent", d.UserAgent).Post("https://user.mypikpak.com/v1/shield/captcha/init")
+	response, err := d.Client.R().SetContext(ctx).SetBody(param).SetQueryParam("client_id", AndroidClientID).SetError(&e).SetResult(&resp).SetHeader("User-Agent", d.UserAgent).Post("https://user.mypikpak.com/v1/shield/captcha/init")
 	if err != nil {
 		return err
 	}
@@ -163,24 +180,36 @@ func (d *PikPakClient) triggerCaptchaLocked(action string, meta map[string]strin
 }
 
 func (d *PikPakClient) RefreshCaptchaTokenAtLogin(action string) error {
-	d.authMu.Lock()
-	defer d.authMu.Unlock()
-	return d.refreshCaptchaLocked(action)
+	return d.RefreshCaptchaTokenAtLoginContext(context.Background(), action)
 }
 
-func (d *PikPakClient) refreshCaptchaLocked(action string) error {
+func (d *PikPakClient) RefreshCaptchaTokenAtLoginContext(ctx context.Context, action string) error {
+	if err := d.authMu.LockContext(ctx); err != nil {
+		return err
+	}
+	defer d.authMu.Unlock()
+	return d.refreshCaptchaLockedContext(ctx, action)
+}
+
+func (d *PikPakClient) refreshCaptchaLockedContext(ctx context.Context, action string) error {
 	ts, sig := GetCaptchaSign(AndroidClientID, AndroidClientVersion, AndroidPackageName, d.DeviceID)
 	metas := map[string]string{"client_version": AndroidClientVersion, "package_name": AndroidPackageName, "user_id": d.UserID, "timestamp": ts, "captcha_sign": sig}
-	return d.triggerCaptchaLocked(action, metas)
+	return d.triggerCaptchaLockedContext(ctx, action, metas)
 }
 
 func (d *PikPakClient) Login() error {
-	d.authMu.Lock()
-	defer d.authMu.Unlock()
-	return d.loginLocked()
+	return d.LoginContext(context.Background())
 }
 
-func (d *PikPakClient) loginLocked() error {
+func (d *PikPakClient) LoginContext(ctx context.Context) error {
+	if err := d.authMu.LockContext(ctx); err != nil {
+		return err
+	}
+	defer d.authMu.Unlock()
+	return d.loginLockedContext(ctx)
+}
+
+func (d *PikPakClient) loginLockedContext(ctx context.Context) error {
 	url := "https://user.mypikpak.com/v1/auth/signin"
 	metas := map[string]string{}
 	if strings.Contains(d.Username, "@") {
@@ -190,13 +219,13 @@ func (d *PikPakClient) loginLocked() error {
 	}
 	d.CaptchaToken = ""
 
-	if err := d.triggerCaptchaLocked("POST:"+url, metas); err != nil {
+	if err := d.triggerCaptchaLockedContext(ctx, "POST:"+url, metas); err != nil {
 		return fmt.Errorf("获取 PikPak 登录验证码失败: %w", err)
 	}
 
 	reqBody := map[string]interface{}{"client_id": AndroidClientID, "client_secret": AndroidClientSecret, "username": d.Username, "password": d.Password, "captcha_token": d.CaptchaToken}
 	var e ErrResp
-	res, err := d.Client.R().SetError(&e).SetBody(reqBody).SetHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36").Post(url)
+	res, err := d.Client.R().SetContext(ctx).SetError(&e).SetBody(reqBody).SetHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36").Post(url)
 	if err != nil {
 		return err
 	}
@@ -227,14 +256,18 @@ func (d *PikPakClient) loginLocked() error {
 }
 
 func (d *PikPakClient) FileList(parentID string) ([]File, error) {
-	return d.listFiles(parentID, `{"phase":{"eq":"PHASE_TYPE_COMPLETE"},"trashed":{"eq":false}}`)
+	return d.FileListContext(context.Background(), parentID)
 }
 
-func (d *PikPakClient) listActiveFiles(parentID string) ([]File, error) {
-	return d.listFiles(parentID, `{"trashed":{"eq":false}}`)
+func (d *PikPakClient) FileListContext(ctx context.Context, parentID string) ([]File, error) {
+	return d.listFilesContext(ctx, parentID, `{"phase":{"eq":"PHASE_TYPE_COMPLETE"},"trashed":{"eq":false}}`)
 }
 
-func (d *PikPakClient) listFiles(parentID, filters string) ([]File, error) {
+func (d *PikPakClient) listActiveFilesContext(ctx context.Context, parentID string) ([]File, error) {
+	return d.listFilesContext(ctx, parentID, `{"trashed":{"eq":false}}`)
+}
+
+func (d *PikPakClient) listFilesContext(ctx context.Context, parentID, filters string) ([]File, error) {
 	var allFiles []File
 	pageToken := ""
 	for {
@@ -243,7 +276,7 @@ func (d *PikPakClient) listFiles(parentID, filters string) ([]File, error) {
 			query["page_token"] = pageToken
 		}
 		var resp Files
-		_, err := d.request("https://api-drive.mypikpak.com/drive/v1/files", http.MethodGet, func(req *resty.Request) { req.SetQueryParams(query) }, &resp)
+		_, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/files", http.MethodGet, func(req *resty.Request) { req.SetQueryParams(query) }, &resp)
 		if err != nil {
 			return nil, err
 		}
@@ -258,7 +291,11 @@ func (d *PikPakClient) listFiles(parentID, filters string) ([]File, error) {
 
 // IsStorageFull 查询云盘容量。limit 为 0 时表示没有明确的容量上限。
 func (d *PikPakClient) IsStorageFull() (bool, error) {
-	body, err := d.request("https://api-drive.mypikpak.com/drive/v1/about", http.MethodGet, nil, nil)
+	return d.IsStorageFullContext(context.Background())
+}
+
+func (d *PikPakClient) IsStorageFullContext(ctx context.Context) (bool, error) {
+	body, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/about", http.MethodGet, nil, nil)
 	if err != nil {
 		return false, err
 	}
@@ -289,16 +326,22 @@ func (d *PikPakClient) IsStorageFull() (bool, error) {
 }
 
 func (d *PikPakClient) GetDownloadUrl(fileID string) (string, error) {
-	d.authMu.Lock()
+	return d.GetDownloadUrlContext(context.Background(), fileID)
+}
+
+func (d *PikPakClient) GetDownloadUrlContext(ctx context.Context, fileID string) (string, error) {
+	if err := d.authMu.LockContext(ctx); err != nil {
+		return "", err
+	}
 	defer d.authMu.Unlock()
 	d.CaptchaToken = ""
 	defer func() { d.CaptchaToken = "" }()
-	action := fmt.Sprintf("GET:/drive/v1/files/%s", fileID)
-	if err := d.refreshCaptchaLocked(action); err != nil {
+	action := fmt.Sprintf("GET:/drive/v1/files/%s", url.PathEscape(fileID))
+	if err := d.refreshCaptchaLockedContext(ctx, action); err != nil {
 		return "", err
 	}
 	var resp File
-	_, err := d.requestLocked("https://api-drive.mypikpak.com/drive/v1/files/"+fileID, http.MethodGet, func(req *resty.Request) {
+	_, err := d.requestLockedContext(ctx, "https://api-drive.mypikpak.com/drive/v1/files/"+url.PathEscape(fileID), http.MethodGet, func(req *resty.Request) {
 		req.SetQueryParams(map[string]string{"usage": "FETCH", "thumbnail_size": "SIZE_LARGE"})
 	}, &resp)
 	d.CaptchaToken = ""
@@ -309,25 +352,41 @@ func (d *PikPakClient) GetDownloadUrl(fileID string) (string, error) {
 }
 
 func (d *PikPakClient) BatchTrash(fileIDs []string) error {
+	return d.BatchTrashContext(context.Background(), fileIDs)
+}
+
+func (d *PikPakClient) BatchTrashContext(ctx context.Context, fileIDs []string) error {
 	// 使用用户提供的验证过的 API 逻辑
-	_, err := d.request("https://api-drive.mypikpak.com/drive/v1/files:batchTrash", http.MethodPost, func(req *resty.Request) { req.SetBody(map[string]interface{}{"ids": fileIDs}) }, nil)
+	_, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/files:batchTrash", http.MethodPost, func(req *resty.Request) { req.SetBody(map[string]interface{}{"ids": fileIDs}) }, nil)
 	return err
 }
 
 func (d *PikPakClient) BatchDelete(fileIDs []string) error {
-	_, err := d.request("https://api-drive.mypikpak.com/drive/v1/files:batchDelete", http.MethodPost, func(req *resty.Request) { req.SetBody(map[string]interface{}{"ids": fileIDs}) }, nil)
+	return d.BatchDeleteContext(context.Background(), fileIDs)
+}
+
+func (d *PikPakClient) BatchDeleteContext(ctx context.Context, fileIDs []string) error {
+	_, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/files:batchDelete", http.MethodPost, func(req *resty.Request) { req.SetBody(map[string]interface{}{"ids": fileIDs}) }, nil)
 	return err
 }
 
 func (d *PikPakClient) EmptyTrash() error {
-	_, err := d.request("https://api-drive.mypikpak.com/drive/v1/files/trash:empty", http.MethodPatch, nil, nil)
+	return d.EmptyTrashContext(context.Background())
+}
+
+func (d *PikPakClient) EmptyTrashContext(ctx context.Context) error {
+	_, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/files/trash:empty", http.MethodPatch, nil, nil)
 	return err
 }
 
 // 递归删除文件夹及其所有内容
 func (d *PikPakClient) DeleteFolderRecursive(folderID string) error {
+	return d.DeleteFolderRecursiveContext(context.Background(), folderID)
+}
+
+func (d *PikPakClient) DeleteFolderRecursiveContext(ctx context.Context, folderID string) error {
 	// 获取文件夹内容
-	files, err := d.listActiveFiles(folderID)
+	files, err := d.listActiveFilesContext(ctx, folderID)
 	if err != nil {
 		return err
 	}
@@ -336,23 +395,23 @@ func (d *PikPakClient) DeleteFolderRecursive(folderID string) error {
 	for _, file := range files {
 		if file.Kind == "drive#folder" {
 			// 递归删除子文件夹
-			if err := d.DeleteFolderRecursive(file.Id); err != nil {
+			if err := d.DeleteFolderRecursiveContext(ctx, file.Id); err != nil {
 				return err
 			}
 		} else {
 			// 删除文件
-			if err := d.BatchDelete([]string{file.Id}); err != nil {
+			if err := d.BatchDeleteContext(ctx, []string{file.Id}); err != nil {
 				return err
 			}
 		}
 	}
 
 	// 删除文件夹本身
-	return d.BatchDelete([]string{folderID})
+	return d.BatchDeleteContext(ctx, []string{folderID})
 }
 
-func (d *PikPakClient) folderContainsFiles(folderID string) (bool, error) {
-	children, err := d.listActiveFiles(folderID)
+func (d *PikPakClient) folderContainsFilesContext(ctx context.Context, folderID string) (bool, error) {
+	children, err := d.listActiveFilesContext(ctx, folderID)
 	if err != nil {
 		return false, err
 	}
@@ -360,7 +419,7 @@ func (d *PikPakClient) folderContainsFiles(folderID string) (bool, error) {
 		if child.Kind != "drive#folder" {
 			return true, nil
 		}
-		hasFiles, err := d.folderContainsFiles(child.Id)
+		hasFiles, err := d.folderContainsFilesContext(ctx, child.Id)
 		if err != nil || hasFiles {
 			return hasFiles, err
 		}
@@ -370,20 +429,24 @@ func (d *PikPakClient) folderContainsFiles(folderID string) (bool, error) {
 
 // ClearStorage 永久删除云盘文件，并复查是否只剩空的系统文件夹。
 func (d *PikPakClient) ClearStorage() error {
+	return d.ClearStorageContext(context.Background())
+}
+
+func (d *PikPakClient) ClearStorageContext(ctx context.Context) error {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
-		files, err := d.listActiveFiles("")
+		files, err := d.listActiveFilesContext(ctx, "")
 		if err != nil {
 			return fmt.Errorf("获取云盘文件失败: %w", err)
 		}
 		if len(files) == 0 {
-			return d.EmptyTrash()
+			return d.EmptyTrashContext(ctx)
 		}
 
 		var fileIDs []string
 		for _, file := range files {
 			if file.Kind == "drive#folder" {
-				if err := d.DeleteFolderRecursive(file.Id); err != nil {
+				if err := d.DeleteFolderRecursiveContext(ctx, file.Id); err != nil {
 					lastErr = err // 系统文件夹可能无法删除，下面检查其中是否仍有文件。
 				}
 			} else {
@@ -391,13 +454,15 @@ func (d *PikPakClient) ClearStorage() error {
 			}
 		}
 		if len(fileIDs) > 0 {
-			if err := d.BatchDelete(fileIDs); err != nil {
+			if err := d.BatchDeleteContext(ctx, fileIDs); err != nil {
 				lastErr = err
 			}
 		}
 
-		time.Sleep(time.Second)
-		remaining, err := d.listActiveFiles("")
+		if err := waitContext(ctx, time.Second); err != nil {
+			return err
+		}
+		remaining, err := d.listActiveFilesContext(ctx, "")
 		if err != nil {
 			return fmt.Errorf("复查云盘文件失败: %w", err)
 		}
@@ -407,7 +472,7 @@ func (d *PikPakClient) ClearStorage() error {
 				hasFiles = true
 				break
 			}
-			folderHasFiles, err := d.folderContainsFiles(file.Id)
+			folderHasFiles, err := d.folderContainsFilesContext(ctx, file.Id)
 			if err != nil {
 				return fmt.Errorf("复查文件夹失败: %w", err)
 			}
@@ -417,7 +482,7 @@ func (d *PikPakClient) ClearStorage() error {
 			}
 		}
 		if !hasFiles {
-			return d.EmptyTrash()
+			return d.EmptyTrashContext(ctx)
 		}
 	}
 	if lastErr != nil {
@@ -474,7 +539,7 @@ func (d *PikPakClient) downloadFileConcurrent(fileID string, fileName string, fi
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	urlStr, err := d.GetDownloadUrl(fileID)
+	urlStr, err := d.GetDownloadUrlContext(ctx, fileID)
 	if err != nil {
 		return err
 	}
@@ -494,7 +559,7 @@ func (d *PikPakClient) downloadFileConcurrent(fileID string, fileName string, fi
 		if linkVersion != staleVersion {
 			return nil
 		}
-		link, err := d.GetDownloadUrl(fileID)
+		link, err := d.GetDownloadUrlContext(ctx, fileID)
 		if err != nil {
 			return err
 		}
@@ -596,10 +661,13 @@ func (d *PikPakClient) downloadFileConcurrent(fileID string, fileName string, fi
 
 			// 复用 client 提高效率
 			transport := &http.Transport{
-				Proxy:             proxyFunc,
-				ForceAttemptHTTP2: false,
-				MaxIdleConns:      10,
-				IdleConnTimeout:   30 * time.Second,
+				Proxy:                 proxyFunc,
+				DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: 20 * time.Second,
+				ForceAttemptHTTP2:     false,
+				MaxIdleConns:          10,
+				IdleConnTimeout:       30 * time.Second,
 			}
 			defer transport.CloseIdleConnections()
 			var requestTransport http.RoundTripper = transport
@@ -803,6 +871,10 @@ func (d *PikPakClient) downloadFileConcurrent(fileID string, fileName string, fi
 // parentID: 目标文件夹 ID (传 "" 则默认存入云盘根目录/下载目录)
 // fileName: 自定义文件名 (传 "" 则自动识别)
 func (d *PikPakClient) OfflineDownload(magnetOrUrl string, parentID string, fileName string) (*OfflineTask, error) {
+	return d.OfflineDownloadContext(context.Background(), magnetOrUrl, parentID, fileName)
+}
+
+func (d *PikPakClient) OfflineDownloadContext(ctx context.Context, magnetOrUrl string, parentID string, fileName string) (*OfflineTask, error) {
 	// 1. 构造请求体
 	var namePtr *string
 	if fileName != "" {
@@ -833,7 +905,7 @@ func (d *PikPakClient) OfflineDownload(magnetOrUrl string, parentID string, file
 	var resp OfflineDownloadResp
 
 	// 2. 发送请求
-	_, err := d.request("https://api-drive.mypikpak.com/drive/v1/files", http.MethodPost, func(req *resty.Request) {
+	_, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/files", http.MethodPost, func(req *resty.Request) {
 		req.SetBody(reqData)
 	}, &resp)
 
@@ -875,6 +947,10 @@ func (d *PikPakClient) OfflineDownload(magnetOrUrl string, parentID string, file
 } // OfflineList 获取离线任务列表
 // includeDone: false=只看进行中/出错, true=包含已完成
 func (d *PikPakClient) OfflineList(includeDone bool) ([]OfflineTask, error) {
+	return d.OfflineListContext(context.Background(), includeDone)
+}
+
+func (d *PikPakClient) OfflineListContext(ctx context.Context, includeDone bool) ([]OfflineTask, error) {
 	var allTasks []OfflineTask
 	pageToken := ""
 
@@ -901,7 +977,7 @@ func (d *PikPakClient) OfflineList(includeDone bool) ([]OfflineTask, error) {
 		}
 
 		var resp OfflineListResp
-		_, err := d.request("https://api-drive.mypikpak.com/drive/v1/tasks", http.MethodGet, func(req *resty.Request) {
+		_, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/tasks", http.MethodGet, func(req *resty.Request) {
 			req.SetQueryParams(query)
 		}, &resp)
 
@@ -922,12 +998,16 @@ func (d *PikPakClient) OfflineList(includeDone bool) ([]OfflineTask, error) {
 
 // DeleteTask 删除离线任务；deleteFile 控制是否同时删除关联文件。
 func (d *PikPakClient) DeleteTask(taskID string, deleteFile bool) error {
+	return d.DeleteTaskContext(context.Background(), taskID, deleteFile)
+}
+
+func (d *PikPakClient) DeleteTaskContext(ctx context.Context, taskID string, deleteFile bool) error {
 	query := map[string]string{
 		"task_ids":     taskID,
 		"delete_files": strconv.FormatBool(deleteFile),
 	}
 
-	_, err := d.request("https://api-drive.mypikpak.com/drive/v1/tasks", http.MethodDelete, func(req *resty.Request) {
+	_, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/tasks", http.MethodDelete, func(req *resty.Request) {
 		req.SetQueryParams(query)
 	}, nil)
 
@@ -936,8 +1016,12 @@ func (d *PikPakClient) DeleteTask(taskID string, deleteFile bool) error {
 
 // GetFile 获取文件信息
 func (d *PikPakClient) GetFile(fileID string) (*File, error) {
+	return d.GetFileContext(context.Background(), fileID)
+}
+
+func (d *PikPakClient) GetFileContext(ctx context.Context, fileID string) (*File, error) {
 	var resp File
-	_, err := d.request("https://api-drive.mypikpak.com/drive/v1/files/"+fileID, http.MethodGet, func(req *resty.Request) {
+	_, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/files/"+url.PathEscape(fileID), http.MethodGet, func(req *resty.Request) {
 		req.SetQueryParams(map[string]string{"usage": "FETCH", "thumbnail_size": "SIZE_LARGE"})
 	}, &resp)
 	if err != nil {

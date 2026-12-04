@@ -91,12 +91,16 @@ func (a *App) listenWeb(ctx context.Context, handler http.Handler, host string) 
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       2 * time.Minute,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
+	a.webMu.Lock()
+	a.webServers = append(a.webServers, server)
+	a.webMu.Unlock()
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = server.Shutdown(shutdownCtx)
+		shutdownHTTPServer(shutdownCtx, server)
 	}()
 	go func() {
 		log.Printf("remote web interface ready at http://%s", address)
@@ -439,26 +443,65 @@ func (a *App) handleWebEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
-	flusher, ok := w.(http.Flusher)
+	_, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
 	client, unsubscribe := a.webEvents.subscribe()
 	defer unsubscribe()
-	fmt.Fprint(w, ": connected\n\n")
-	flusher.Flush()
+	controller := http.NewResponseController(w)
+	appCtx := a.taskContext()
+	var deadlineMu sync.Mutex
+	write := func(message string) bool {
+		// Serialize deadline changes with cancellation, without holding the mutex
+		// during writes. A shutdown cannot be overwritten by a new future deadline.
+		deadlineMu.Lock()
+		if appCtx.Err() != nil || r.Context().Err() != nil {
+			deadlineMu.Unlock()
+			return false
+		}
+		err := controller.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		deadlineMu.Unlock()
+		if err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return false
+		}
+		if _, err := io.WriteString(w, message); err != nil {
+			return false
+		}
+		return controller.Flush() == nil
+	}
+	callbackDone := make(chan struct{})
+	stop := context.AfterFunc(appCtx, func() {
+		defer close(callbackDone)
+		deadlineMu.Lock()
+		defer deadlineMu.Unlock()
+		_ = controller.SetWriteDeadline(time.Now())
+	})
+	defer func() {
+		if !stop() {
+			<-callbackDone
+		}
+		_ = controller.SetWriteDeadline(time.Time{})
+	}()
+	if !write(": connected\n\n") {
+		return
+	}
 	keepalive := time.NewTicker(20 * time.Second)
 	defer keepalive.Stop()
 	for {
 		select {
 		case message := <-client:
-			fmt.Fprintf(w, "data: %s\n\n", message)
-			flusher.Flush()
+			if !write(fmt.Sprintf("data: %s\n\n", message)) {
+				return
+			}
 		case <-keepalive.C:
-			fmt.Fprint(w, ": keepalive\n\n")
-			flusher.Flush()
+			if !write(": keepalive\n\n") {
+				return
+			}
 		case <-r.Context().Done():
+			return
+		case <-appCtx.Done():
 			return
 		}
 	}
@@ -487,4 +530,12 @@ func webImageURLAllowed(u *url.URL) bool {
 	}
 	host := strings.ToLower(u.Hostname())
 	return host == "bgm.tv" || strings.HasSuffix(host, ".bgm.tv") || host == "bangumi.tv" || strings.HasSuffix(host, ".bangumi.tv")
+}
+
+// Shutdown does not close active connections on timeout; always force the
+// remaining handlers to release their upstream sockets in that case.
+func shutdownHTTPServer(ctx context.Context, server *http.Server) {
+	if err := server.Shutdown(ctx); err != nil {
+		_ = server.Close()
+	}
 }

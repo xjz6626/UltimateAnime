@@ -2,6 +2,7 @@ package config
 
 import (
 	"UltimateAnime/pkg/storage"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -24,9 +25,11 @@ type AppConfig struct {
 }
 
 type DanmakuSettings struct {
-	Enabled        bool   `json:"enabled"`
-	AutoSelect     bool   `json:"auto_select"`
-	BilibiliCookie string `json:"bilibili_cookie"`
+	Enabled                bool   `json:"enabled"`
+	AutoSelect             bool   `json:"auto_select"`
+	BilibiliCookieBase     string `json:"bilibili_cookie_base,omitempty"` // Digest of the cookie when this snapshot was read.
+	BilibiliCookieRevision uint64 `json:"bilibili_cookie_revision"`
+	BilibiliCookie         string `json:"bilibili_cookie"`
 }
 
 // UpdateBilibiliCookie changes only the login session, preserving concurrent
@@ -36,9 +39,12 @@ func (m *Manager) UpdateBilibiliCookie(cookie string) error {
 	defer m.mu.Unlock()
 	next := m.Data
 	next.Danmaku.BilibiliCookie = cookie
+	next.Danmaku.BilibiliCookieRevision++
+	next.Danmaku.BilibiliCookieBase = ""
 	if err := m.writeLocked(next); err != nil {
 		return err
 	}
+	m.rememberCookieLocked(m.Data.Danmaku.BilibiliCookie)
 	m.Data = next
 	return nil
 }
@@ -92,10 +98,11 @@ type BTDownloader struct {
 
 // Manager 配置管理器
 type Manager struct {
-	ConfigPath string
-	Data       AppConfig
-	mu         sync.RWMutex
-	loadErr    error
+	ConfigPath    string
+	Data          AppConfig
+	mu            sync.RWMutex
+	loadErr       error
+	cookieHistory map[string]bool
 }
 
 // NewManager 初始化管理器
@@ -169,15 +176,32 @@ func (m *Manager) Save() error {
 func (m *Manager) Snapshot() AppConfig {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return cloneConfig(m.Data)
+	data := cloneConfig(m.Data)
+	data.Danmaku.BilibiliCookieBase = cookieDigest(data.Danmaku.BilibiliCookie)
+	return data
 }
 
 func (m *Manager) Replace(data AppConfig) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Unedited cookie fields from a stale settings form must not undo login.
+	incoming := &data.Danmaku
+	current := m.Data.Danmaku
+	unchanged := incoming.BilibiliCookieBase != "" && incoming.BilibiliCookieBase == cookieDigest(incoming.BilibiliCookie)
+	legacyStale := incoming.BilibiliCookieBase == "" && incoming.BilibiliCookieRevision < current.BilibiliCookieRevision &&
+		(incoming.BilibiliCookie == "" || m.cookieHistory[cookieDigest(incoming.BilibiliCookie)])
+	if unchanged || legacyStale {
+		incoming.BilibiliCookie = current.BilibiliCookie
+	}
+	incoming.BilibiliCookieRevision = current.BilibiliCookieRevision
+	if incoming.BilibiliCookie != current.BilibiliCookie {
+		incoming.BilibiliCookieRevision++
+	}
+	incoming.BilibiliCookieBase = ""
 	if err := m.writeLocked(data); err != nil {
 		return err
 	}
+	m.rememberCookieLocked(current.BilibiliCookie)
 	m.Data = cloneConfig(data)
 	return nil
 }
@@ -280,4 +304,12 @@ func (m *Manager) GetProxy() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.Data.GlobalSettings.Proxy
+}
+
+func cookieDigest(cookie string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(cookie))) }
+func (m *Manager) rememberCookieLocked(cookie string) {
+	if m.cookieHistory == nil {
+		m.cookieHistory = map[string]bool{}
+	}
+	m.cookieHistory[cookieDigest(cookie)] = true
 }

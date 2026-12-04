@@ -4,7 +4,7 @@
       <div class="shrink-0 space-y-3 border-b border-gray-700 p-4 sm:p-6">
         <div class="flex items-center justify-between gap-3">
           <h2 class="text-lg font-bold">选择 B 站弹幕 · 第 {{ episode }} 集</h2>
-          <button :disabled="saving" @click="close" aria-label="关闭弹幕选择" class="h-11 w-11 text-2xl text-gray-400 disabled:opacity-40">×</button>
+          <button @click="close" aria-label="关闭弹幕选择" class="h-11 w-11 text-2xl text-gray-400">×</button>
         </div>
         <label v-if="picker.configure" class="flex items-center gap-3 text-sm text-gray-300">要设置的集数
           <select v-model.number="episode" @change="initialize" :disabled="saving" class="rounded border border-gray-600 bg-gray-800 p-2">
@@ -67,7 +67,7 @@ const keyword = ref(''), names = ref([]), episode = ref(1);
 const candidates = ref([]), details = ref(null), cid = ref(0), page = ref(1);
 const loading = ref(false), saving = ref(false), error = ref('');
 let generation = 0;
-const close = () => { if (!saving.value) { generation++; finishDanmakuPicker(null); } };
+const close = () => { generation++; finishDanmakuPicker(null); };
 const keydown = (event) => { if (picker.value && event.key === 'Escape') { event.stopImmediatePropagation(); close(); } };
 onMounted(() => window.addEventListener('keydown', keydown, true));
 onUnmounted(() => { window.removeEventListener('keydown', keydown, true); finishDanmakuPicker(null); });
@@ -114,17 +114,21 @@ async function save(choice) {
   if (saving.value || !picker.value) return;
   saving.value = true; error.value = '';
   const request = picker.value;
+  const selectedEpisode = episode.value;
+  const active = () => picker.value?.token === request.token;
   try {
-    const result = await SaveEpisodeDanmakuSource(request.subjectID, episode.value, choice);
+    const result = await SaveEpisodeDanmakuSource(request.subjectID, selectedEpisode, choice);
+    if (!active()) return;
     if (result !== 'Success') throw new Error(result);
     if (request.configure) {
-      const refreshed = await RefreshEpisodeDanmaku(request.subjectID, episode.value);
+      const refreshed = await RefreshEpisodeDanmaku(request.subjectID, selectedEpisode);
+      if (!active()) return;
       if (refreshed !== 'Started' && refreshed !== 'Success') throw new Error(refreshed);
     }
-    generation++; finishDanmakuPicker(choice);
-  } catch (err) { error.value = String(err); }
-  finally { saving.value = false; }
+    generation++; finishDanmakuPicker(choice, request.token);
+  } catch (err) { if (active()) error.value = String(err); }
+  finally { if (active()) saving.value = false; }
 }
 function saveSelected() { if (details.value && cid.value) save({ kind: details.value.kind, id: details.value.id, cid: cid.value }); }
-watch(() => picker.value?.token, (token) => { generation++; if (token) { episode.value = picker.value.episode; initialize(); } });
+watch(() => picker.value?.token, (token) => { generation++; saving.value = false; if (token) { episode.value = picker.value.episode; initialize(); } }, { flush: 'sync' });
 </script>

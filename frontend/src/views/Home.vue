@@ -23,7 +23,7 @@
     <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
       <div v-for="item in visibleCollection" :key="item.subject_id" @click="showDetail(item)" class="bg-gray-800 rounded-lg overflow-hidden hover:scale-105 transition cursor-pointer shadow-lg group relative">
         <div class="relative aspect-[2/3]">
-          <img :src="proxyImg(item.image)" @error="onImgError($event, item.image)" referrerpolicy="no-referrer" class="w-full h-full object-cover"/>
+          <img loading="lazy" decoding="async" :src="proxyImg(item.image)" @error="onImgError($event, item.image)" referrerpolicy="no-referrer" class="w-full h-full object-cover"/>
           <span v-if="hasNewUpdate(item.subject_id)" aria-label="未读的番剧更新提醒" title="有未读更新，点击番剧后清除提醒"
                 class="absolute right-2 top-2 z-10 rounded-full bg-pink-500 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white shadow-md ring-1 ring-white/20">NEW</span>
           <div class="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-40 transition flex items-center justify-center">
@@ -49,8 +49,12 @@
     </div>
 
     <!-- 详情弹窗 (复用 Discovery 的逻辑) -->
-    <div v-if="selectedItem" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click="closeDetail()">
+    <div v-if="selectedItem" role="dialog" aria-modal="true" aria-label="番剧详情" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click="closeDetail()">
       <div class="h-[100dvh] w-full overflow-y-auto overscroll-contain bg-gray-900 shadow-2xl sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-xl sm:border sm:border-gray-700" @click.stop>
+        <header class="sticky top-0 z-20 flex min-h-[60px] items-center justify-between border-b border-gray-700 bg-gray-900 px-4">
+          <h2 class="font-bold text-white">番剧详情</h2>
+          <button @click="closeDetail()" aria-label="关闭详情" class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gray-800 text-white hover:bg-gray-700">✕</button>
+        </header>
         <div v-if="detailLoading" class="p-10 text-center text-gray-400">
           <div class="animate-spin text-4xl mb-4">⏳</div>
           <p>正在获取详细信息...</p>
@@ -62,15 +66,14 @@
         <div v-else-if="detailData" class="relative">
           <!-- 顶部大图背景 -->
           <div class="h-32 overflow-hidden relative sm:h-48">
-             <img :src="proxyImg(detailData.subject.images.large)" @error="onImgError($event, detailData.subject.images.large)" referrerpolicy="no-referrer" class="w-full object-cover opacity-30 blur-sm transform scale-110">
+             <img loading="lazy" decoding="async" :src="proxyImg(detailData.subject.images.large)" @error="onImgError($event, detailData.subject.images.large)" referrerpolicy="no-referrer" class="w-full object-cover opacity-30 blur-sm transform scale-110">
              <div class="absolute inset-0 bg-gradient-to-b from-transparent to-gray-900"></div>
-             <button @click="closeDetail()" aria-label="关闭详情" class="absolute top-3 right-3 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 sm:top-4 sm:right-4">✕</button>
           </div>
           
           <div class="relative -mt-10 flex flex-col items-start gap-4 px-4 pb-6 sm:-mt-20 sm:gap-6 sm:px-8 sm:pb-8 md:flex-row">
             <!-- 封面图 -->
             <div class="w-28 flex-shrink-0 rounded-lg overflow-hidden border-4 border-gray-800 bg-gray-800 shadow-2xl sm:w-40 md:w-48">
-              <img :src="proxyImg(detailData.subject.images.large || detailData.subject.images.common)" @error="onImgError($event, detailData.subject.images.large || detailData.subject.images.common)" referrerpolicy="no-referrer" class="w-full h-auto block">
+              <img loading="lazy" decoding="async" :src="proxyImg(detailData.subject.images.large || detailData.subject.images.common)" @error="onImgError($event, detailData.subject.images.large || detailData.subject.images.common)" referrerpolicy="no-referrer" class="w-full h-auto block">
             </div>
             
             <!-- 信息区域 -->
@@ -98,8 +101,8 @@
                 <p class="text-gray-400 text-sm leading-relaxed max-h-32 overflow-y-auto pr-2">{{ detailData.subject.summary || '暂无简介' }}</p>
               </div>
 
-              <button @click="toggleFollow" class="mb-4 mr-3 min-h-[44px] rounded border border-pink-500/40 bg-gray-800 px-4 text-sm text-pink-300">{{ detailData.is_followed ? '取消追番（保留记录）' : '追番' }}</button>
-              <button @click="requestDanmakuSource(detailData.subject.id, detailData.episodes[0]?.sort || 1, true, detailData.episodes)" class="mb-4 min-h-[44px] rounded border border-pink-500/40 bg-gray-800 px-4 text-sm text-pink-300">💬 选择／更换 B 站弹幕</button>
+              <button @click="toggleFollow" :disabled="followBusy.has(detailData.subject.id)" class="mb-4 mr-3 min-h-[44px] rounded border border-pink-500/40 bg-gray-800 px-4 text-sm text-pink-300">{{ detailData.is_followed ? '取消追番（保留记录）' : '追番' }}</button>
+              <button @click="chooseDanmakuSource" class="mb-4 min-h-[44px] rounded border border-pink-500/40 bg-gray-800 px-4 text-sm text-pink-300">💬 选择／更换 B 站弹幕</button>
 
               <!-- 剧集列表预览 -->
               <div>
@@ -133,12 +136,12 @@
     </div>
 
     <!-- 磁力选择弹窗 -->
-    <div v-if="showMagnetPicker" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click.self="showMagnetPicker = false">
+    <div v-if="showMagnetPicker" role="dialog" aria-modal="true" aria-label="磁力选择" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click.self="closeMagnetPicker">
       <div class="flex h-[100dvh] w-full flex-col overflow-hidden bg-gray-900 shadow-2xl sm:h-auto sm:max-h-[80vh] sm:max-w-4xl sm:rounded-xl sm:border sm:border-gray-700">
         <div class="shrink-0 border-b border-gray-700 p-4 sm:p-6">
           <div class="flex items-center justify-between mb-4">
             <h2 class="text-lg font-bold text-white sm:text-xl">选择磁力链接 - 第 {{ magnetPickerEp?.sort }} 集</h2>
-            <button @click="showMagnetPicker = false" aria-label="关闭磁力选择" class="h-11 w-11 shrink-0 text-2xl text-gray-400 hover:text-white">&times;</button>
+            <button @click="closeMagnetPicker" aria-label="关闭磁力选择" class="h-11 w-11 shrink-0 text-2xl text-gray-400 hover:text-white">&times;</button>
           </div>
           
           <!-- 搜索关键词输入 -->
@@ -224,34 +227,22 @@ import { GetLocalFollows, GetFollowAirings, isWebMode, EventsOn } from '../api';
 import { proxyImg } from '../utils/image';
 import { useAnimeDetail } from '../composables/useAnimeDetail';
 import ContinueWatching from '../components/ContinueWatching.vue';
-import { requestDanmakuSource } from '../composables/useDanmakuPicker';
 import { rememberUpdates, hasUnreadUpdate, readUpdate } from '../utils/updateReminders';
+import { readStorage, writeStorage, readStoredMap } from '../utils/storage.js';
 
 const collection = ref([]);
 const airings = ref({});
 const remindersKey = 'ultimateanime-update-reminders';
-const loadStoredMap = (key) => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) || '{}');
-    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
-  } catch {
-    return {};
-  }
-};
-const savedReminders = loadStoredMap(remindersKey);
-for (const [id, seenKey] of Object.entries(loadStoredMap('ultimateanime-seen-updates'))) {
+const savedReminders = readStoredMap(remindersKey);
+for (const [id, seenKey] of Object.entries(readStoredMap('ultimateanime-seen-updates'))) {
   if (!savedReminders[id]) savedReminders[id] = { seenKey };
 }
 const updateReminders = ref(savedReminders);
-const saveReminders = () => {
-  try {
-    localStorage.setItem(remindersKey, JSON.stringify(updateReminders.value));
-  } catch {
-    // Keep dismissal working for this session when storage is unavailable.
-  }
-};
+const saveReminders = () => writeStorage(remindersKey, JSON.stringify(updateReminders.value));
 const refreshReminders = () => {
-  updateReminders.value = rememberUpdates(updateReminders.value, airings.value);
+  const next = rememberUpdates(updateReminders.value, airings.value);
+  if (next === updateReminders.value) return;
+  updateReminders.value = next;
   saveReminders();
 };
 const hasNewUpdate = (id) => hasUnreadUpdate(updateReminders.value[id]);
@@ -266,7 +257,7 @@ const markUpdateRead = (id) => {
 const loading = ref(true);
 const loadError = ref('');
 const finishedFilterKey = 'ultimateanime-hide-finished';
-const hideFinished = ref(localStorage.getItem(finishedFilterKey) === 'true');
+const hideFinished = ref(readStorage(finishedFilterKey) === 'true');
 const finishedCount = computed(() => collection.value.filter(item => airings.value[item.subject_id]?.release_status === 'FINISHED').length);
 const visibleCollection = computed(() => {
   const items = hideFinished.value
@@ -276,7 +267,7 @@ const visibleCollection = computed(() => {
 });
 const toggleFinishedFilter = () => {
   hideFinished.value = !hideFinished.value;
-  localStorage.setItem(finishedFilterKey, String(hideFinished.value));
+  writeStorage(finishedFilterKey, String(hideFinished.value));
 };
 
 const formatAirTime = (timestamp) => new Date(timestamp * 1000).toLocaleString('zh-CN', {
@@ -298,7 +289,7 @@ const sortCollection = (items) => [...items].reverse().sort((a, b) => {
 });
 
 const {
- operationMessage, toggleFollow, selectedItem, detailData, detailLoading, detailError, showDetail, closeDetail,
+ operationMessage, toggleFollow, followBusy, chooseDanmakuSource, closeMagnetPicker, selectedItem, detailData, detailLoading, detailError, showDetail, closeDetail,
  showMagnetPicker, episodeAction, magnetPickerEp, magnetSearchKeyword, magnetSearching, magnetCandidates, magnetSearchError,
  getEpisodeClass, available, downloaded, watched, searchMagnetList, selectMagnet, handleEpisodeTap, handleEpisodeContext,
  handleEpisodeDelete, downloadSelectedEpisode, restartSelectedEpisode, markSelectedEpisode, searchSelectedEpisode,
@@ -309,35 +300,35 @@ const onImgError = (event, originalUrl) => {
  img.dataset.fallback = '1'; img.src = originalUrl.replace(/^http:\/\//i, 'https://');
 };
 
+let listGeneration = 0, alive = true;
 const fetchCollection = async () => {
+  if (!alive) return;
+  const request = ++listGeneration;
+  const active = () => alive && request === listGeneration;
   try {
     if (collection.value.length === 0) loading.value = true;
     loadError.value = '';
     const res = await GetLocalFollows();
-    if (res) {
-      collection.value = res;
-      refreshReminders();
-      loading.value = false;
-      try {
-        airings.value = await GetFollowAirings();
-        refreshReminders();
-      } catch (err) {
-        console.error('读取追番排期失败', err);
-      }
-    }
-  } catch (err) {
-    loadError.value = String(err);
-    console.error(err);
-  } finally {
+    if (!active()) return;
+    collection.value = res || [];
+    refreshReminders();
     loading.value = false;
-  }
+    try {
+      const schedules = await GetFollowAirings();
+      if (!active()) return;
+      airings.value = schedules || {};
+      refreshReminders();
+    } catch (err) { if (active()) console.error('读取追番排期失败', err); }
+  } catch (err) { if (active()) loadError.value = String(err); }
+  finally { if (active()) loading.value = false; }
 };
 
-let stopDownloadEvents, stopPlaybackEvents;
+let stopDownloadEvents, stopPlaybackEvents, stopConnectionEvents;
 let refreshTimer;
 let reminderTimer;
 onMounted(() => {
   fetchCollection();
+  stopConnectionEvents = EventsOn('connection-restored', fetchCollection);
   stopPlaybackEvents = EventsOn('playback-progress', data => {
     if (!data.marked_watched) return;
     const item = collection.value.find(item => item.subject_id === data.subject_id);
@@ -354,6 +345,8 @@ onMounted(() => {
 
 });
 onUnmounted(() => {
+  alive = false; listGeneration++;
+  stopConnectionEvents?.();
   clearInterval(refreshTimer);
   clearInterval(reminderTimer);
   stopDownloadEvents?.();

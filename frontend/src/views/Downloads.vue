@@ -45,28 +45,37 @@ function formatSpeed(bytes = 0) {
 }
 const states = { queued: '排队中', cloud_pending: '云端准备中', downloading: '下载到本机', completed: '视频已就绪', removed: '本地视频已清理', failed: '失败，可重试', interrupted: '已中断，可继续', pausing: '正在暂停', paused: '已暂停，缓存已保留', cancelling: '正在取消', cancelled: '已取消' };
 const danmakuStates = { preparing: '准备中', ready: '已就绪', empty: '当前分 P 有 0 条可保存弹幕', unavailable: '未获取或已跳过，可重新选择来源', interrupted: '已中断，可随下载继续或在视频就绪后重新获取' };
-let generation = 0, eventVersion = 0, alive = true, timer, stops = [];
-const recentEvents = new Map();
+let generation = 0, alive = true, timer, stops = [];
+const mergeTask = (incoming) => {
+  const existing = tasks.value.find(task => task.id === incoming.id);
+  if (!existing) { tasks.value.push({ ...incoming }); return; }
+  if ((incoming.revision ?? 0) <= (existing.revision ?? 0)) return;
+  // Preserve row identity and position, including fields omitted at zero values.
+  for (const key of Object.keys(existing)) if (!(key in incoming)) delete existing[key];
+  Object.assign(existing, incoming);
+};
 const refresh = async () => {
   if (!alive) return;
   const request = ++generation;
-  const since = eventVersion;
   loading.value = true;
   try {
     const result = await GetDownloadTasks();
     if (alive && request === generation) {
-      const merged = new Map((result || []).map(task => [task.id, task]));
-      // Keep the full snapshot, overlaying only events received during this read.
-      for (const [id, update] of recentEvents) {
-        if (update.version > since) merged.set(id, update.task);
-        else recentEvents.delete(id);
-      }
-      tasks.value = [...merged.values()].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+      // Backend snapshots are initially sorted by update time. Subsequent reads
+      // and live ticks update rows in place; only new IDs append to the list.
+      for (const task of result || []) mergeTask(task);
       loadError.value = '';
     }
   }
   catch (err) { if (alive && request === generation) loadError.value = String(err); }
   finally { if (alive && request === generation) loading.value = false; }
+};
+const reconnect = () => {
+  if (!alive) return;
+  // A backend restart can lose revisions published only in memory after a disk
+  // failure. Start a new baseline, invalidating reads from the old connection.
+  tasks.value = [];
+  return refresh();
 };
 const control = async (task, action) => {
   if (busy.value[task.id]) return;
@@ -86,10 +95,7 @@ const playTask = (task) => control(task, async () => {
   return result;
 });
 onMounted(() => {
-  stops = [EventsOn('download-task', (task) => {
-    recentEvents.set(task.id, { task, version: ++eventVersion });
-    tasks.value = [task, ...tasks.value.filter(t => t.id !== task.id)];
-  }), EventsOn('connection-restored', refresh)];
+  stops = [EventsOn('download-task', mergeTask), EventsOn('connection-restored', reconnect)];
   refresh(); timer = setInterval(refresh, 10000);
 });
 onUnmounted(() => { alive = false; generation++; clearInterval(timer); stops.forEach(stop => stop()); });

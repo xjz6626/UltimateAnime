@@ -21,6 +21,7 @@ import (
 	"UltimateAnime/pkg/crawler"
 	"UltimateAnime/pkg/imgproxy"
 	"UltimateAnime/pkg/pikpak"
+	"UltimateAnime/pkg/storage"
 )
 
 // App application struct
@@ -47,17 +48,26 @@ type App struct {
 	nextPlayback        *NextPlayback
 	nextPlaybackCancel  context.CancelFunc
 	calendarMu          sync.Mutex
+	calendarRefresh     chan struct{}
 	airingMu            sync.Mutex
+	airingRefreshing    bool
 	progressMu          sync.Mutex
+	progressRefreshing  map[int]bool
 	mappingMu           sync.Mutex
+	mappingRefresh      chan struct{}
 	searchMu            sync.Mutex
 	danmakuMu           sync.Mutex
 	bilibiliLoginMu     sync.Mutex
 	bilibiliLogin       *bilibiliLoginSession
 	searches            map[string]context.CancelFunc
 	webEvents           *webEventHub
+	webMu               sync.Mutex
+	webServers          []*http.Server
 	loginMu             sync.Mutex
 	taskMu              sync.Mutex
+	accountMu           sync.Mutex
+	accountUsage        map[string]int
+	accountClearing     map[string]bool
 	stateMu             sync.RWMutex
 	currentAccountIndex int               // 当前使用的账号索引
 	blockedAccounts     map[string]string // 账号封禁状态 map[username]date (YYYY-MM-DD)
@@ -152,7 +162,7 @@ func (a *App) saveJSONCache(path string, payload any) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0644)
+	return storage.WriteAtomic(path, data)
 }
 
 // NewApp creates a new App application struct
@@ -208,7 +218,7 @@ func (a *App) startup(ctx context.Context) {
 			fmt.Printf("❌ [ImgProxy] 启动失败: %v\n", err)
 		}
 	}
-	a.startWebServer(ctx)
+	a.startWebServer(a.workCtx)
 	if _, err := a.GetDownloadTasks(); err != nil {
 		a.Log("ERROR", "读取下载任务失败: "+err.Error())
 	}
@@ -243,11 +253,15 @@ func (a *App) currentPikPakClient() *pikpak.PikPakClient {
 
 func (a *App) activatePikPakClient(client *pikpak.PikPakClient, index int) {
 	a.stateMu.Lock()
+	previous := a.pikpakClient
 	a.pikpakClient = client
 	if index >= 0 {
 		a.currentAccountIndex = index
 	}
 	a.stateMu.Unlock()
+	if previous != nil && previous != client {
+		previous.CloseIdleConnections()
+	}
 	a.Log("SUCCESS", "PikPak 登录成功")
 	if a.ctx != nil {
 		runtime.EventsEmit(a.ctx, "pikpak-status", "Success")
@@ -268,7 +282,8 @@ func (a *App) Login(username, password string) string {
 	client := pikpak.NewPikPakClient(username, password, proxy)
 
 	// 尝试登录
-	if err := client.Login(); err != nil {
+	if err := client.LoginContext(a.taskContext()); err != nil {
+		client.CloseIdleConnections()
 		return fmt.Sprintf("Error: %v", err)
 	}
 
@@ -298,7 +313,7 @@ func (a *App) GetFileList(parentID string) ([]pikpak.File, error) {
 	if client == nil {
 		return nil, fmt.Errorf("请先登录 PikPak")
 	}
-	return client.FileList(parentID)
+	return client.FileListContext(a.taskContext(), parentID)
 }
 
 // GetPlayLink 获取播放链接 (返回本地代理地址)
@@ -334,7 +349,7 @@ func (a *App) GetTasks() ([]pikpak.OfflineTask, error) {
 		return nil, fmt.Errorf("not logged in")
 	}
 	// false = 只获取进行中/出错的任务，不看已完成的历史
-	return client.OfflineList(false)
+	return client.OfflineListContext(a.taskContext(), false)
 }
 
 // DeleteTask 删除任务
@@ -345,7 +360,7 @@ func (a *App) DeleteTask(taskID string) string {
 		return "Error: Not logged in"
 	}
 	// true 表示同时删除源文件，false 表示只删除任务记录
-	if err := client.DeleteTask(taskID, false); err != nil {
+	if err := client.DeleteTaskContext(a.taskContext(), taskID, false); err != nil {
 		return fmt.Sprintf("Error: %v", err)
 	}
 	return "Success"
@@ -355,12 +370,11 @@ func (a *App) DeleteTask(taskID string) string {
 
 // GetBangumiCalendar 获取新番日历
 func (a *App) GetBangumiCalendar() ([]bangumi.CalendarItem, error) {
-	a.calendarMu.Lock()
-	defer a.calendarMu.Unlock()
 	fmt.Println("📅 [Bangumi] 获取新番日历...")
 	airings := a.GetFollowAirings()
 	follows := a.GetLocalFollows()
 	cachePath := filepath.Join(a.getCacheDir(), "bangumi_calendar.json")
+	a.calendarMu.Lock()
 	var cache bangumiCacheEntry[[]bangumi.CalendarItem]
 	cacheLoaded, cacheErr := a.loadJSONCache(cachePath, &cache)
 	if cacheErr != nil {
@@ -368,11 +382,28 @@ func (a *App) GetBangumiCalendar() ([]bangumi.CalendarItem, error) {
 	}
 
 	if cacheLoaded && sameLocalDay(cache.FetchedAt, time.Now()) {
+		a.calendarMu.Unlock()
 		a.Log("INFO", "使用本地 Bangumi 日历缓存")
 		return mergeFollowedContinuations(cache.Data, follows, airings, time.Now()), nil
 	}
 
-	data, err := a.bangumiClient.GetCalendar()
+	if pending := a.calendarRefresh; pending != nil {
+		a.calendarMu.Unlock()
+		if cacheLoaded {
+			return mergeFollowedContinuations(cache.Data, follows, airings, time.Now()), nil
+		}
+		select {
+		case <-pending:
+			return a.GetBangumiCalendar()
+		case <-a.taskContext().Done():
+			return nil, a.taskContext().Err()
+		}
+	}
+	pending := make(chan struct{})
+	a.calendarRefresh = pending
+	a.calendarMu.Unlock()
+	defer func() { a.calendarMu.Lock(); a.calendarRefresh = nil; close(pending); a.calendarMu.Unlock() }()
+	data, err := a.bangumiClient.GetCalendarContext(a.taskContext())
 	if err != nil {
 		if cacheLoaded {
 			a.Log("WARN", fmt.Sprintf("获取日历失败，使用本地缓存: %v", err))
@@ -514,6 +545,9 @@ func (a *App) SaveAppConfig(jsonStr string) string {
 		oldConfig.GlobalSettings.Proxy != newConfig.GlobalSettings.Proxy ||
 		!slices.Equal(oldConfig.GlobalSettings.PikPakUsers, newConfig.GlobalSettings.PikPakUsers) {
 		a.stateMu.Lock()
+		if a.pikpakClient != nil {
+			a.pikpakClient.CloseIdleConnections()
+		}
 		a.pikpakClient = nil
 		a.currentAccountIndex = 0
 		a.stateMu.Unlock()
@@ -787,7 +821,11 @@ func isPikPakQuotaError(err error) bool {
 }
 
 func (a *App) nextPikPakClient() (*pikpak.PikPakClient, error) {
-	if err := a.switchToNextAccount(); err != nil {
+	return a.nextPikPakClientContext(a.taskContext())
+}
+
+func (a *App) nextPikPakClientContext(ctx context.Context) (*pikpak.PikPakClient, error) {
+	if err := a.switchToNextAccountContext(ctx); err != nil {
 		return nil, err
 	}
 	return a.currentPikPakClient(), nil
@@ -799,7 +837,13 @@ func (a *App) addOfflineTaskWithRecovery(client *pikpak.PikPakClient, magnet str
 }
 
 func (a *App) addOfflineTaskWithContext(ctx context.Context, client *pikpak.PikPakClient, magnet string, accountCount int, switchAccount func() (*pikpak.PikPakClient, error)) (*pikpak.OfflineTask, *pikpak.PikPakClient, error) {
-	a.taskMu.Lock()
+	return a.createOfflineTask(ctx, client, magnet, accountCount, switchAccount, nil)
+}
+
+func (a *App) createOfflineTask(ctx context.Context, client *pikpak.PikPakClient, magnet string, accountCount int, switchAccount func() (*pikpak.PikPakClient, error), retain func(func())) (*pikpak.OfflineTask, *pikpak.PikPakClient, error) {
+	if err := lockContext(ctx, &a.taskMu); err != nil {
+		return nil, nil, err
+	}
 	defer a.taskMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
@@ -808,7 +852,7 @@ func (a *App) addOfflineTaskWithContext(ctx context.Context, client *pikpak.PikP
 		client = current
 	}
 	if client != nil && a.isAccountBlocked(client.Username) {
-		if err := a.loginForDownload(); err != nil {
+		if err := a.loginForDownloadContext(ctx); err != nil {
 			return nil, nil, err
 		}
 		client = a.currentPikPakClient()
@@ -820,14 +864,29 @@ func (a *App) addOfflineTaskWithContext(ctx context.Context, client *pikpak.PikP
 		accountCount = 1
 	}
 	for accountAttempt := 0; accountAttempt < accountCount; accountAttempt++ {
+		release, usageErr := a.usePikPakAccount(client.Username)
+		if usageErr != nil {
+			return nil, nil, usageErr
+		}
+		// A successful persistent task takes ownership of this lease.
+		retained := false
+		defer func() {
+			if !retained {
+				release()
+			}
+		}()
 		cleared := false
 		for {
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
 			}
 			a.Log("INFO", fmt.Sprintf("正在通过账号 %s 添加离线任务", client.Username))
-			task, err := client.OfflineDownload(magnet, "", "")
+			task, err := client.OfflineDownloadContext(ctx, magnet, "", "")
 			if err == nil {
+				if retain != nil {
+					retain(release)
+					retained = true
+				}
 				return task, client, nil
 			}
 			if cancelErr := ctx.Err(); cancelErr != nil {
@@ -838,7 +897,7 @@ func (a *App) addOfflineTaskWithContext(ctx context.Context, client *pikpak.PikP
 					return nil, nil, fmt.Errorf("账号 %s 清空后仍空间不足: %w", client.Username, err)
 				}
 				a.Log("WARN", fmt.Sprintf("账号 %s 空间不足，正在永久清空云盘后重试", client.Username))
-				if clearErr := client.ClearStorage(); clearErr != nil {
+				if clearErr := a.clearPikPakAccount(ctx, client, true); clearErr != nil {
 					return nil, nil, fmt.Errorf("账号 %s 清空云盘失败: %w", client.Username, clearErr)
 				}
 				cleared = true
@@ -849,7 +908,7 @@ func (a *App) addOfflineTaskWithContext(ctx context.Context, client *pikpak.PikP
 				return nil, nil, fmt.Errorf("添加离线任务失败: %w", err)
 			}
 			if !cleared {
-				full, quotaErr := client.IsStorageFull()
+				full, quotaErr := client.IsStorageFullContext(ctx)
 				if cancelErr := ctx.Err(); cancelErr != nil {
 					return nil, nil, cancelErr
 				}
@@ -857,7 +916,7 @@ func (a *App) addOfflineTaskWithContext(ctx context.Context, client *pikpak.PikP
 					a.Log("WARN", fmt.Sprintf("查询账号 %s 的云盘容量失败: %v", client.Username, quotaErr))
 				} else if full {
 					a.Log("WARN", fmt.Sprintf("账号 %s 空间和离线任务次数均已耗尽，先永久清空云盘", client.Username))
-					if clearErr := client.ClearStorage(); clearErr != nil {
+					if clearErr := a.clearPikPakAccount(ctx, client, true); clearErr != nil {
 						return nil, nil, fmt.Errorf("账号 %s 清空云盘失败: %w", client.Username, clearErr)
 					}
 					cleared = true
@@ -879,6 +938,7 @@ func (a *App) addOfflineTaskWithContext(ctx context.Context, client *pikpak.PikP
 			if nextClient == nil {
 				return nil, nil, fmt.Errorf("切换 PikPak 账号后未获得客户端")
 			}
+			release()
 			client = nextClient
 			break
 		}
@@ -891,7 +951,13 @@ func (a *App) getPikPakFileFromMagnet(magnet string) (string, string, int64, *pi
 	if err := a.loginForDownload(); err != nil {
 		return "", "", 0, nil, err
 	}
-	task, client, err := a.addOfflineTaskWithRecovery(a.currentPikPakClient(), magnet, len(a.configMgr.Snapshot().GlobalSettings.PikPakUsers), a.nextPikPakClient)
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	task, client, err := a.createOfflineTask(a.taskContext(), a.currentPikPakClient(), magnet, len(a.configMgr.Snapshot().GlobalSettings.PikPakUsers), a.nextPikPakClient, func(done func()) { release = done })
 	if err != nil {
 		return "", "", 0, nil, err
 	}
@@ -901,23 +967,33 @@ func (a *App) getPikPakFileFromMagnet(magnet string) (string, string, int64, *pi
 	if err != nil {
 		return "", "", 0, nil, err
 	}
-	return a.resolvePikPakFile(client, completed.FileID, completed.FileName, 0)
+	return a.resolvePikPakFileContext(ctx, client, completed.FileID, completed.FileName, 0)
 }
 
 func (a *App) resolvePikPakFile(client *pikpak.PikPakClient, fileID, finalTaskName string, episode float64) (string, string, int64, *pikpak.PikPakClient, error) {
+	return a.resolvePikPakFileContext(a.taskContext(), client, fileID, finalTaskName, episode)
+}
+
+func (a *App) resolvePikPakFileContext(ctx context.Context, client *pikpak.PikPakClient, fileID, finalTaskName string, episode float64) (string, string, int64, *pikpak.PikPakClient, error) {
 	a.Log("INFO", fmt.Sprintf("离线完成，初始ID: %s", fileID))
 
 	// 检查是否为文件夹
-	fileInfo, err := client.GetFile(fileID)
+	fileInfo, err := client.GetFileContext(ctx, fileID)
 
 	// 容错：如果 ID 找不到文件，尝试通过文件名在根目录搜索
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", "", 0, nil, ctx.Err()
+		}
 		a.Log("WARN", fmt.Sprintf("通过 ID 获取文件失败 (%v)，尝试搜索同名文件: %s", err, finalTaskName))
 		if finalTaskName != "" {
 			// 只获取前 100 个文件，避免太慢
 			// 注意：这里调用 FileList 会获取所有文件，如果文件太多可能会慢
 			// 暂时先这样，后续可以优化 FileList 支持 limit
-			files, listErr := client.FileList("")
+			files, listErr := client.FileListContext(ctx, "")
+			if ctx.Err() != nil {
+				return "", "", 0, nil, ctx.Err()
+			}
 			if listErr == nil {
 				for _, f := range files {
 					if f.Name == finalTaskName {
@@ -934,14 +1010,14 @@ func (a *App) resolvePikPakFile(client *pikpak.PikPakClient, fileID, finalTaskNa
 	}
 
 	if err != nil {
-		return "", "", 0, nil, fmt.Errorf("无法获取文件信息: %v", err)
+		return "", "", 0, nil, fmt.Errorf("无法获取文件信息: %w", err)
 	}
 
 	if fileInfo.Kind == "drive#folder" {
 		a.Log("INFO", "检测到文件夹，正在寻找视频文件...")
-		files, err := client.FileList(fileID)
+		files, err := client.FileListContext(ctx, fileID)
 		if err != nil {
-			return "", "", 0, nil, fmt.Errorf("获取文件夹内容失败 %v", err)
+			return "", "", 0, nil, fmt.Errorf("获取文件夹内容失败 %w", err)
 		}
 
 		var largestFile *pikpak.File
@@ -1080,7 +1156,7 @@ func (a *App) PlayMagnet(magnet string) string {
 	a.Log("INFO", fmt.Sprintf("准备播放文件: %s (ID: %s)", fileName, fileID))
 
 	// 获取播放链接
-	playUrl, err := client.GetDownloadUrl(fileID)
+	playUrl, err := client.GetDownloadUrlContext(a.taskContext(), fileID)
 	if err != nil {
 		return fmt.Sprintf("Error: 获取播放链接失败 %v", err)
 	}
@@ -1176,13 +1252,17 @@ func (a *App) markAccountBlocked(username string, reason string) {
 }
 
 // loginForDownload 在开始下载时遍历已保存的 PikPak 账号。
-func (a *App) loginForDownload() error {
-	a.loginMu.Lock()
+func (a *App) loginForDownload() error { return a.loginForDownloadContext(a.taskContext()) }
+
+func (a *App) loginForDownloadContext(ctx context.Context) error {
+	if err := lockContext(ctx, &a.loginMu); err != nil {
+		return err
+	}
 	defer a.loginMu.Unlock()
-	return a.loginForDownloadLocked(false)
+	return a.loginForDownloadLockedContext(ctx, false)
 }
 
-func (a *App) loginForDownloadLocked(next bool) error {
+func (a *App) loginForDownloadLockedContext(ctx context.Context, next bool) error {
 	if current := a.currentPikPakClient(); !next && current != nil && !a.isAccountBlocked(current.Username) {
 		return nil
 	}
@@ -1208,6 +1288,9 @@ func (a *App) loginForDownloadLocked(next bool) error {
 	count := len(users)
 
 	for i := 0; i < count; i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		idx := (startIndex + i) % count
 		username := strings.TrimSpace(users[idx])
 		if username == "" {
@@ -1223,12 +1306,17 @@ func (a *App) loginForDownloadLocked(next bool) error {
 
 		proxy := settings.Proxy
 		client := pikpak.NewPikPakClient(username, password, proxy)
-		err := client.Login()
+		err := client.LoginContext(ctx)
+		if ctx.Err() != nil {
+			client.CloseIdleConnections()
+			return ctx.Err()
+		}
 		if err == nil {
 			a.activatePikPakClient(client, idx)
 			return nil
 		}
 
+		client.CloseIdleConnections()
 		// 如果是风控错误，标记
 		errMsg := err.Error()
 		if strings.Contains(errMsg, "captcha") || strings.Contains(errMsg, "verify") || strings.Contains(errMsg, "risk") {
@@ -1242,14 +1330,18 @@ func (a *App) loginForDownloadLocked(next bool) error {
 }
 
 // switchToNextAccount 切换到下一个账号
-func (a *App) switchToNextAccount() error {
+func (a *App) switchToNextAccount() error { return a.switchToNextAccountContext(a.taskContext()) }
+
+func (a *App) switchToNextAccountContext(ctx context.Context) error {
 	users := a.configMgr.Snapshot().GlobalSettings.PikPakUsers
 	if len(users) <= 1 {
 		return fmt.Errorf("只有一个账号，无法切换")
 	}
-	a.loginMu.Lock()
+	if err := lockContext(ctx, &a.loginMu); err != nil {
+		return err
+	}
 	defer a.loginMu.Unlock()
-	return a.loginForDownloadLocked(true)
+	return a.loginForDownloadLockedContext(ctx, true)
 }
 
 // formatBytes 格式化字节数
@@ -1272,6 +1364,11 @@ func clearDownloadRecord(item *FollowedItem, epSort float64) {
 }
 
 func (a *App) removeEpisodeRecord(subjectID int, epSort float64, expectedPath string) string {
+	a.downloadMu.Lock()
+	defer a.downloadMu.Unlock()
+	if err := a.loadDownloadsLocked(); err != nil {
+		return "Error: " + err.Error()
+	}
 	return a.updateLibraryItem(subjectID, func(item *FollowedItem) error {
 		current := item.LocalFiles[fmt.Sprint(epSort)]
 		if !filepath.IsAbs(current) {
@@ -1288,6 +1385,9 @@ func (a *App) removeEpisodeRecord(subjectID int, epSort float64, expectedPath st
 		if _, err := os.Stat(filepath.Dir(current)); err != nil {
 			return fmt.Errorf("本地目录暂不可访问，记录已保留: %w", err)
 		}
+		if err := a.invalidateEpisodeDownloadsLocked(subjectID, epSort, current); err != nil {
+			return fmt.Errorf("更新下载任务失败，记录已保留供重试: %w", err)
+		}
 		clearDownloadRecord(item, epSort)
 		return nil
 	})
@@ -1297,6 +1397,9 @@ func (a *App) removeEpisodeRecord(subjectID int, epSort float64, expectedPath st
 func (a *App) DeleteEpisodeData(subjectID int, epSort float64) string {
 	a.downloadMu.Lock()
 	defer a.downloadMu.Unlock()
+	if err := a.loadDownloadsLocked(); err != nil {
+		return "Error: " + err.Error()
+	}
 	if task, ok := a.downloads[downloadKey(subjectID, epSort)]; ok && activeDownload(task.State) {
 		return "Error: 此集正在下载，请等待任务结束后删除"
 	}
@@ -1308,7 +1411,8 @@ func (a *App) DeleteEpisodeData(subjectID int, epSort float64) string {
 		key := fmt.Sprint(epSort)
 		a.danmakuMu.Lock()
 		defer a.danmakuMu.Unlock()
-		if path := item.LocalFiles[key]; path != "" {
+		path := item.LocalFiles[key]
+		if path != "" {
 			if !filepath.IsAbs(path) {
 				path = filepath.Join(a.dataDir(), path)
 			}
@@ -1319,6 +1423,9 @@ func (a *App) DeleteEpisodeData(subjectID int, epSort float64) string {
 				a.Log("WARN", fmt.Sprintf("删除弹幕文件失败: %v", err))
 			}
 		}
+		if err := a.invalidateEpisodeDownloadsLocked(subjectID, epSort, path); err != nil {
+			return fmt.Errorf("视频已删除，更新下载任务失败，请重试: %w", err)
+		}
 		clearDownloadRecord(item, epSort)
 		delete(item.EpisodeMagnets, key)
 		return nil
@@ -1328,52 +1435,43 @@ func (a *App) DeleteEpisodeData(subjectID int, epSort float64) string {
 // ClearPikPakStorage 手动清空指定 PikPak 账号的云盘空间
 // username: 要清空的账号，如果为空则清空当前登录账号
 func (a *App) ClearPikPakStorage(username string) string {
+	username = strings.TrimSpace(username)
 	client := a.currentPikPakClient()
-	// 如果指定了账号，需要先登录
-	if username != "" && (client == nil || client.Username != username) {
+	if username == "" {
+		if client == nil {
+			return "Error: 请先登录 PikPak"
+		}
+		username = client.Username
+	}
+	release, err := a.beginPikPakClear(username, false)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
+	if client == nil || client.Username != username {
+		if a.configMgr == nil {
+			release()
+			return "Error: 配置未初始化"
+		}
 		settings := a.configMgr.Snapshot().GlobalSettings
-		password := settings.PikPakPassword
-		if password == "" {
+		if settings.PikPakPassword == "" {
+			release()
 			return "Error: 未配置密码"
 		}
-
-		a.Log("INFO", fmt.Sprintf("🔐 切换到账号 %s 进行清空操作...", username))
-		proxy := settings.Proxy
-		client := pikpak.NewPikPakClient(username, password, proxy)
-
-		if err := client.Login(); err != nil {
-			return fmt.Sprintf("Error: 登录失败 %v", err)
+		client = pikpak.NewPikPakClient(username, settings.PikPakPassword, settings.Proxy)
+		if err := client.LoginContext(a.taskContext()); err != nil {
+			client.CloseIdleConnections()
+			release()
+			return "Error: 登录失败 " + err.Error()
 		}
-
-		// 临时使用这个客户端进行清空
-		a.Log("INFO", fmt.Sprintf("🧹 开始清空账号 %s 的云盘空间...", username))
-		go func(c *pikpak.PikPakClient, user string) {
-			if err := c.ClearStorage(); err != nil {
-				a.Log("ERROR", fmt.Sprintf("❌ 账号 %s 清空失败: %v", user, err))
-			} else {
-				a.Log("SUCCESS", fmt.Sprintf("✅ 账号 %s 的云盘空间已清空（所有文件已永久删除）", user))
-			}
-		}(client, username)
-
-		return "Started"
 	}
-
-	// 清空当前账号
-	if client == nil {
-		return "Error: 请先登录 PikPak"
-	}
-
-	currentUsername := client.Username
-	a.Log("INFO", fmt.Sprintf("🧹 开始清空账号 %s 的云盘空间...", currentUsername))
-
-	// 异步执行清理，避免阻塞前端
 	go func() {
-		if err := client.ClearStorage(); err != nil {
-			a.Log("ERROR", fmt.Sprintf("❌ 清空失败: %v", err))
+		defer release()
+		defer client.CloseIdleConnections()
+		if err := client.ClearStorageContext(a.taskContext()); err != nil {
+			a.Log("ERROR", "清空云盘失败: "+err.Error())
 		} else {
-			a.Log("SUCCESS", fmt.Sprintf("✅ 账号 %s 的云盘空间已清空（所有文件已永久删除）", currentUsername))
+			a.Log("SUCCESS", "账号 "+username+" 云盘已清空")
 		}
 	}()
-
 	return "Started"
 }

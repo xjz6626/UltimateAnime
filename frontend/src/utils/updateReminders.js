@@ -10,6 +10,7 @@ function update(episode, airingAt) {
 // through a broadcast day, the saved schedule can still produce an unread badge.
 export function rememberUpdates(records, airings, now = Date.now()) {
   const result = { ...records };
+  let changed = false;
   for (const id of new Set([...Object.keys(records), ...Object.keys(airings)])) {
     const previous = records[id] || {};
     const record = { ...previous };
@@ -30,9 +31,18 @@ export function rememberUpdates(records, airings, now = Date.now()) {
       }
     }
     record.next = next || savedNext || null;
-    result[id] = record;
+    // Keep identity when the clock tick did not change a reminder. Callers can
+    // skip both reactive updates and storage serialization in that common case.
+    for (const field of ['latest', 'next']) {
+      const a = record[field], b = previous[field];
+      if (a && b && a.episode === b.episode && a.airingAt === b.airingAt && a.key === b.key) record[field] = b;
+    }
+    const same = records[id] && Object.keys(record).length === Object.keys(previous).length &&
+      Object.keys(record).every(key => record[key] === previous[key]);
+    result[id] = same ? previous : record;
+    if (!same) changed = true;
   }
-  return result;
+  return changed ? result : records;
 }
 
 export function hasUnreadUpdate(record) {

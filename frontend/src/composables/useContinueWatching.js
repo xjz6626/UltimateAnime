@@ -3,13 +3,25 @@ import { GetContinueWatching, HideContinueWatching, PlayLocalEpisode, RestartLoc
 
 export function useContinueWatching() {
   const items = ref([]), error = ref(''), loadError = ref(''), busy = ref({});
-  let generation = 0, alive = true, timer, stops = [];
-  const refresh = async () => {
-    const request = ++generation;
-    try {
-      const result = await GetContinueWatching();
-      if (alive && request === generation) { items.value = result || []; loadError.value = ''; }
-    } catch (err) { if (alive && request === generation) loadError.value = String(err); }
+  let generation = 0, alive = true, timer, stops = [], inFlight, refreshAgain = false;
+  const refresh = () => {
+    if (!alive) return Promise.resolve();
+    generation++;
+    refreshAgain = true;
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+      try {
+        do {
+          refreshAgain = false;
+          const request = generation;
+          try {
+            const result = await GetContinueWatching();
+            if (alive && request === generation) { items.value = result || []; loadError.value = ''; }
+          } catch (err) { if (alive && request === generation) loadError.value = String(err); }
+        } while (alive && refreshAgain);
+      } finally { inFlight = undefined; }
+    })();
+    return inFlight;
   };
   const perform = async (item, operation) => {
     const key = `${item.subject_id}:${item.ep_sort}`;

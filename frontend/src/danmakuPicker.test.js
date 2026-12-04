@@ -44,3 +44,32 @@ test('automatic mode and disabled comments do not open the picker', async () => 
     assert.equal(downloads.length, 1);
   }
 });
+
+const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
+
+test('cancellation during preference loading prevents both the picker and download', async () => {
+  const preference = deferred(), controller = new AbortController();
+  const downloads = mockApp({});
+  window.go.main.App.GetDanmakuPreferences = () => preference.promise;
+  const pending = downloadWithDanmaku(42,1,'magnet:test',{signal:controller.signal});
+  controller.abort(); preference.resolve({enabled:true,auto_select:false});
+  assert.equal(await pending,'Cancelled'); assert.equal(danmakuPicker.value,null); assert.deepEqual(downloads,[]);
+});
+
+test('picker cancellation releases ownership and stale completion cannot resolve a new picker', async () => {
+  const controller = new AbortController(), downloads = mockApp({enabled:true,auto_select:false});
+  const first = downloadWithDanmaku(42,1,'magnet:first',{signal:controller.signal});
+  await new Promise(setImmediate); const oldToken = danmakuPicker.value.token;
+  controller.abort(); assert.equal(await first,'Cancelled'); assert.equal(danmakuPicker.value,null);
+  const second=downloadWithDanmaku(43,2,'magnet:second'); await new Promise(setImmediate);
+  finishDanmakuPicker({kind:'skip'},oldToken); assert.equal(danmakuPicker.value.subjectID,43);
+  finishDanmakuPicker({kind:'skip'}); assert.equal(await second,'Started');
+  assert.deepEqual(downloads,[[43,2,'magnet:second']]);
+});
+
+test('ownership invalidated immediately after picker resolution prevents submission', async () => {
+  const controller = new AbortController(), downloads = mockApp({enabled:true,auto_select:false});
+  const pending=downloadWithDanmaku(42,1,'magnet:test',{signal:controller.signal}); await new Promise(setImmediate);
+  finishDanmakuPicker({kind:'skip'}); controller.abort();
+  assert.equal(await pending,'Cancelled'); assert.deepEqual(downloads,[]);
+});

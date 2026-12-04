@@ -4,13 +4,13 @@ import { requestDanmakuSource } from './composables/useDanmakuPicker.js';
 import { mountComponent } from './testUtils/renderComponent.js';
 
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
-const task = (id, state = 'downloading') => ({ id: `${id}:1`, subject_id: id, ep_sort: 1, name: `作品${id}`, state, progress: 50, updated_at: '2026-10-22T10:00:00Z' });
+const task = (id, state = 'downloading', revision = 1) => ({ id: `${id}:1`, revision, subject_id: id, ep_sort: 1, name: `作品${id}`, state, progress: 50, updated_at: '2026-10-22T10:00:00Z' });
 
 test('download events during initial snapshot preserve both history and the freshest progress', async () => {
   const snapshot = deferred();
   const view = await mountComponent('../views/Downloads.vue', { GetDownloadTasks: () => snapshot.promise });
   try {
-    view.events.get('download-task')({ ...task(1), progress: 75, bytes_per_second: 1572864 });
+    view.events.get('download-task')({ ...task(1, 'downloading', 2), progress: 75, bytes_per_second: 1572864 });
     snapshot.resolve([task(1), { ...task(2, 'completed'), danmaku_state: 'ready', danmaku_count: 321 }]); await view.flush();
     assert.match(view.text(), /作品2/, 'initial task history disappeared behind a progress event');
     assert.match(view.text(), /1.5 MiB\/s/);
@@ -30,10 +30,10 @@ test('download buttons await stopping state and keep action errors through refre
   try {
     const pausing = view.button('暂停').props.onClick(); await view.flush();
     assert.equal(view.button('暂停').props.disabled, true);
-    current = task(1, 'pausing'); view.events.get('download-task')(current);
+    current = task(1, 'pausing', 2); view.events.get('download-task')(current);
     pause.resolve('Success'); await pausing; await view.flush();
     assert.equal(view.button('重试 / 继续'), undefined);
-    current = task(1, 'paused'); view.events.get('download-task')(current); await view.flush();
+    current = task(1, 'paused', 3); view.events.get('download-task')(current); await view.flush();
     assert.ok(view.button('重试 / 继续'));
     await view.button('取消并清理缓存').props.onClick(); await view.flush();
     await view.button('刷新').props.onClick(); await view.flush();
