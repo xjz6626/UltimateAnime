@@ -1,131 +1,223 @@
 <template>
   <EmbeddedPlayer v-if="!isWebMode()" @active="playerActive = $event" />
-  <div v-show="!playerActive" class="flex h-screen h-[100dvh] min-w-0 bg-gray-900 text-white font-sans" :class="isWebMode() ? 'flex-col lg:flex-row' : 'flex-row'">
-    <div class="w-64 shrink-0 flex-col border-r border-gray-700 bg-gray-800" :class="isWebMode() ? 'hidden lg:flex' : 'flex'">
-      <div class="p-6 flex items-center justify-center border-b border-gray-700/50">
-        <div class="w-8 h-8 bg-pink-600 rounded-lg flex items-center justify-center mr-3 shadow-lg shadow-pink-500/20">
-          <span class="text-white font-bold text-lg">U</span>
-        </div>
-        <h1 class="text-lg font-bold tracking-wide text-gray-100">Ultimate Anime</h1>
-      </div>
-      
-      <nav class="flex-1 p-4 space-y-2 overflow-y-auto">
-        <router-link to="/" class="nav-item group" active-class="active">
-          <span class="mr-3 text-xl group-hover:scale-110 transition-transform">📺</span>
-          <span class="font-medium">我的追番</span>
-        </router-link>
-        <router-link to="/discovery" class="nav-item group" active-class="active">
-          <span class="mr-3 text-xl group-hover:scale-110 transition-transform">📅</span>
-          <span class="font-medium">当季新番</span>
-        </router-link>
-        <router-link v-if="!isWebMode()" to="/settings" class="nav-item group" active-class="active">
-          <span class="mr-3 text-xl group-hover:scale-110 transition-transform">⚙️</span>
-          <span class="font-medium">系统设置</span>
-        </router-link>
-        <router-link to="/downloads" class="nav-item" active-class="active"><span class="mr-3 text-xl">⬇️</span><span class="font-medium">下载任务</span></router-link>
-        <router-link to="/logs" class="nav-item group" active-class="active">
-          <span class="mr-3 text-xl group-hover:scale-110 transition-transform">📜</span>
-          <span class="font-medium">运行日志</span>
-        </router-link>
-      </nav>
+  <div v-show="!playerActive" class="app-shell relative isolate flex h-screen h-[100dvh] min-w-0 text-gray-50 font-sans" :class="isWebMode() ? 'flex-col lg:flex-row' : 'flex-row'">
+    <!-- 飘落的樱花（装饰，不可交互） -->
+    <div class="sakura-layer" :class="{ 'is-paused': sakuraPaused }" aria-hidden="true">
+      <span v-for="(p, i) in petals" :key="i" class="sakura-petal"
+            :style="{ left: p.left, width: p.size, height: p.size, animationDuration: p.duration, animationDelay: p.delay, '--drift': p.drift }"></span>
+    </div>
 
-      <div class="p-4 bg-gray-900/50 border-t border-gray-700/50">
-        <div class="flex items-center space-x-3">
-          <div class="w-2 h-2 rounded-full" :class="pikpakStatus === 'Success' ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)]' : 'bg-red-500'"></div>
-          <div class="flex-1 min-w-0">
-            <p class="text-xs text-gray-400 font-medium">PikPak 状态</p>
-            <p class="text-xs text-gray-300 truncate" :title="pikpakStatus">{{ pikpakStatus === 'Success' ? '已连接' : '下载时连接' }}</p>
+    <aside class="w-64 shrink-0 flex-col border-r border-gray-700/40 bg-gray-950/60 backdrop-blur-xl" :class="isWebMode() ? 'hidden lg:flex' : 'flex'">
+      <div class="px-5 pt-6 pb-5 border-b border-gray-700/40">
+        <div class="flex items-center gap-3">
+          <div class="logo-badge relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl">
+            <span class="text-lg font-black text-white drop-shadow">U</span>
+            <span class="absolute -right-1 -top-1 text-xs text-yellow-300 animate-pulse" aria-hidden="true">✦</span>
+          </div>
+          <div class="min-w-0 text-left">
+            <h1 class="text-anime-gradient truncate text-lg font-extrabold tracking-wide">Ultimate Anime</h1>
+            <p class="truncate text-[11px] text-gray-400">今天也要好好追番哦 ♪</p>
           </div>
         </div>
       </div>
-    </div>
 
-    <header v-if="isWebMode()" class="mobile-header flex shrink-0 items-center justify-between gap-3 border-b border-gray-700 bg-gray-800 px-4 py-3 lg:hidden">
-      <div class="flex min-w-0 items-center gap-2.5">
-        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-pink-600 font-bold">U</div>
-        <span class="truncate font-bold">Ultimate Anime</span>
+      <nav class="flex-1 space-y-1.5 overflow-y-auto p-4 text-left">
+        <router-link to="/" class="nav-item group" active-class="active">
+          <span class="nav-icon">🌸</span><span class="font-medium">我的追番</span>
+        </router-link>
+        <router-link to="/discovery" class="nav-item group" active-class="active">
+          <span class="nav-icon">✨</span><span class="font-medium">当季新番</span>
+        </router-link>
+        <router-link to="/downloads" class="nav-item group" active-class="active">
+          <span class="nav-icon">🚀</span><span class="font-medium">下载任务</span>
+        </router-link>
+        <router-link v-if="!isWebMode()" to="/settings" class="nav-item group" active-class="active">
+          <span class="nav-icon">🎀</span><span class="font-medium">系统设置</span>
+        </router-link>
+        <router-link to="/logs" class="nav-item group" active-class="active">
+          <span class="nav-icon">📖</span><span class="font-medium">运行日志</span>
+        </router-link>
+      </nav>
+
+      <div class="space-y-2.5 p-4">
+        <button type="button" class="theme-toggle" :aria-label="isLight ? '切换到夜空主题' : '切换到樱花白主题'" @click="toggleTheme">
+          <span aria-hidden="true" class="text-base">{{ isLight ? '🌙' : '☀️' }}</span>
+          <span>{{ isLight ? '切换夜空模式' : '切换樱花白模式' }}</span>
+        </button>
+        <div class="flex items-center gap-3 rounded-2xl border border-gray-700/50 bg-gray-800/50 px-3.5 py-3 text-left">
+          <div class="h-2.5 w-2.5 shrink-0 rounded-full" :class="connected ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)] animate-pulse' : 'bg-pink-400/70'"></div>
+          <div class="min-w-0 flex-1">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-gray-400">PikPak</p>
+            <p class="truncate text-xs text-gray-200" :title="pikpakStatus">{{ connected ? '已连接 (｡•̀ᴗ-)✧' : '下载时连接 (´-ω-`)' }}</p>
+          </div>
+        </div>
       </div>
-      <span class="shrink-0 text-xs" :class="pikpakStatus === 'Success' ? 'text-green-400' : 'text-gray-400'">
-        <span aria-hidden="true">●</span> {{ pikpakStatus === 'Success' ? '已连接' : '下载时连接' }}
-      </span>
+    </aside>
+
+    <header v-if="isWebMode()" class="mobile-header flex shrink-0 items-center justify-between gap-3 border-b border-gray-700/40 bg-gray-950/70 px-4 py-3 backdrop-blur-md lg:hidden">
+      <div class="flex min-w-0 items-center gap-2.5">
+        <div class="logo-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-black text-white">U</div>
+        <span class="text-anime-gradient truncate font-extrabold">Ultimate Anime</span>
+      </div>
+      <div class="flex shrink-0 items-center gap-1">
+        <span class="text-xs" :class="connected ? 'text-emerald-300' : 'text-gray-400'">
+          <span aria-hidden="true">●</span> {{ connected ? '已连接' : '下载时连接' }}
+        </span>
+        <button type="button" class="flex h-11 w-11 items-center justify-center rounded-full text-lg" :aria-label="isLight ? '切换到夜空主题' : '切换到樱花白主题'" @click="toggleTheme">
+          <span aria-hidden="true">{{ isLight ? '🌙' : '☀️' }}</span>
+        </button>
+      </div>
     </header>
 
     <DanmakuPicker />
-    <main class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-gray-900">
+    <main class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
       <NextPlaybackBanner v-if="!isWebMode()" />
       <router-view v-slot="{ Component }">
-        <transition name="fade" mode="out-in">
+        <transition name="page" mode="out-in">
           <component :is="Component" />
         </transition>
       </router-view>
     </main>
 
-    <nav v-if="isWebMode()" class="mobile-nav grid shrink-0 grid-cols-4 border-t border-gray-700 bg-gray-800 lg:hidden" aria-label="主导航">
+    <nav v-if="isWebMode()" class="mobile-nav grid shrink-0 grid-cols-4 border-t border-gray-700/40 bg-gray-950/80 backdrop-blur-md lg:hidden" aria-label="主导航">
       <router-link to="/" class="mobile-nav-item" active-class="active">
-        <span aria-hidden="true" class="text-xl">📺</span><span>追番</span>
+        <span aria-hidden="true" class="text-xl">🌸</span><span>追番</span>
       </router-link>
       <router-link to="/discovery" class="mobile-nav-item" active-class="active">
-        <span aria-hidden="true" class="text-xl">📅</span><span>新番</span>
+        <span aria-hidden="true" class="text-xl">✨</span><span>新番</span>
       </router-link>
-      <router-link to="/downloads" class="mobile-nav-item" active-class="active"><span class="text-xl">⬇️</span><span>任务</span></router-link>
+      <router-link to="/downloads" class="mobile-nav-item" active-class="active">
+        <span aria-hidden="true" class="text-xl">🚀</span><span>任务</span>
+      </router-link>
       <router-link to="/logs" class="mobile-nav-item" active-class="active">
-        <span aria-hidden="true" class="text-xl">📜</span><span>日志</span>
+        <span aria-hidden="true" class="text-xl">📖</span><span>日志</span>
       </router-link>
     </nav>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { EventsOn, GetPikPakStatus, isWebMode } from './api'
+import { useTheme } from './composables/useTheme.js'
 import DanmakuPicker from './components/DanmakuPicker.vue'
 import NextPlaybackBanner from './components/NextPlaybackBanner.vue'
 import EmbeddedPlayer from './components/EmbeddedPlayer.vue'
 
-const pikpakStatus = ref("未登录") 
+const pikpakStatus = ref("未登录")
 const playerActive = ref(false)
+const connected = computed(() => pikpakStatus.value === 'Success')
+const { isLight, toggleTheme } = useTheme()
 
+// 樱花瓣参数固定生成，避免每次渲染跳动
+const petals = Array.from({ length: 12 }, (_, i) => {
+  const seed = (n) => ((i + 1) * n) % 100
+  return {
+    left: `${seed(37)}%`,
+    size: `${8 + (seed(13) % 9)}px`,
+    duration: `${12 + (seed(17) % 10)}s`,
+    delay: `-${seed(23) % 18}s`,
+    drift: `${(seed(29) % 2 ? 1 : -1) * (30 + (seed(11) % 60))}px`,
+  }
+})
+
+// 状态代数：事件推送或新请求会使旧请求的返回失效，避免慢请求覆盖最新状态
+let statusGeneration = 0
 const checkStatus = async () => {
+  const request = ++statusGeneration;
   try {
     const status = await GetPikPakStatus();
-    pikpakStatus.value = status;
+    if (request === statusGeneration) pikpakStatus.value = status;
   } catch (e) {
-    console.error(e);
+    if (request === statusGeneration) console.error(e);
   }
+}
+
+// 页面隐藏时暂停樱花动画，节省 GPU
+const sakuraPaused = ref(false)
+const onVisibilityChange = () => {
+  sakuraPaused.value = typeof document !== 'undefined' && document.visibilityState === 'hidden';
 }
 
 let stopStatusEvents;
 onMounted(() => {
-    checkStatus();
-    
-    // 监听状态变化
-    stopStatusEvents = EventsOn("pikpak-status", (status) => {
-        pikpakStatus.value = status;
-    });
+  checkStatus();
+  // 监听状态变化
+  stopStatusEvents = EventsOn("pikpak-status", (status) => {
+    statusGeneration++;
+    pikpakStatus.value = status;
+  });
+  if (typeof document !== 'undefined') {
+    onVisibilityChange();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
 })
-onUnmounted(() => stopStatusEvents?.())
+onUnmounted(() => {
+  statusGeneration++;
+  stopStatusEvents?.();
+  if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange);
+})
 </script>
 
 <style>
-/* 导航按钮样式 */
+/* Logo 徽章：樱粉→薰衣草渐变 */
+.logo-badge {
+  background: linear-gradient(135deg, #ff77b7 0%, #f4509c 45%, #a855f7 100%);
+  box-shadow: 0 6px 18px -4px rgba(244, 80, 156, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* 侧栏导航（颜色走主题变量） */
 .nav-item {
-  display: block;
-  padding: 12px 16px;
-  border-radius: 8px;
-  color: #9ca3af;
-  transition: all 0.2s;
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 11px 14px;
+  border-radius: 14px;
+  color: rgb(var(--g-400));
   text-decoration: none;
+  transition: background-color .2s, color .2s, transform .2s, box-shadow .2s;
+}
+.nav-icon {
+  margin-right: 12px;
+  font-size: 1.15rem;
+  transition: transform .25s cubic-bezier(.34, 1.56, .64, 1);
 }
 .nav-item:hover {
-  background-color: #374151;
-  color: white;
+  background-color: rgb(var(--g-700) / .45);
+  color: rgb(var(--g-50));
+  transform: translateX(2px);
 }
+.nav-item:hover .nav-icon { transform: scale(1.2) rotate(-8deg); }
 .nav-item.active {
-  background-color: #ec4899; /* Pink-500 */
-  color: white;
-  font-weight: bold;
-  box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+  color: #fff;
+  font-weight: 700;
+  background: linear-gradient(135deg, rgba(255, 119, 183, 0.95), rgba(168, 85, 247, 0.9));
+  box-shadow: 0 0 0 1px rgba(255, 200, 227, 0.35), 0 10px 24px -8px rgba(236, 72, 153, 0.7);
 }
+.nav-item.active::after {
+  content: "✦";
+  position: absolute;
+  right: 14px;
+  font-size: 0.75rem;
+  color: #fff7c2;
+  text-shadow: 0 0 6px rgba(255, 247, 194, 0.9);
+}
+
+.theme-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: .5rem;
+  border-radius: 14px;
+  border: 1px solid rgb(var(--g-700) / .6);
+  background: rgb(var(--g-800) / .5);
+  padding: .55rem .85rem;
+  font-size: .75rem;
+  font-weight: 600;
+  color: rgb(var(--g-300));
+  transition: border-color .2s, color .2s;
+}
+.theme-toggle:hover { border-color: rgba(255, 119, 183, .6); color: rgb(var(--g-50)); }
 
 .mobile-header { padding-top: max(0.75rem, env(safe-area-inset-top)); }
 .mobile-nav { padding-bottom: env(safe-area-inset-bottom); }
@@ -136,17 +228,23 @@ onUnmounted(() => stopStatusEvents?.())
   align-items: center;
   justify-content: center;
   gap: 0.125rem;
-  color: #9ca3af;
+  color: rgb(var(--g-400));
   font-size: 0.75rem;
   text-decoration: none;
+  transition: color .2s, transform .2s;
 }
-.mobile-nav-item.active { color: #f9a8d4; font-weight: bold; }
+.mobile-nav-item.active { color: rgb(var(--accent-text)); font-weight: bold; transform: translateY(-2px); }
 
-/* 页面切换动画 */
-.fade-enter-active, .fade-leave-active {
-  transition: opacity 0.2s ease;
+/* 页面切换：轻微上浮淡入 */
+.page-enter-active, .page-leave-active {
+  transition: opacity .22s ease, transform .22s ease;
 }
-.fade-enter-from, .fade-leave-to {
-  opacity: 0;
+.page-enter-from { opacity: 0; transform: translateY(8px); }
+.page-leave-to { opacity: 0; transform: translateY(-4px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter-active, .page-leave-active { transition: opacity .15s ease; }
+  .page-enter-from, .page-leave-to { transform: none; }
+  .nav-item:hover, .mobile-nav-item.active { transform: none; }
 }
 </style>

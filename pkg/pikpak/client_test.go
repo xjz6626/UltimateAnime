@@ -434,3 +434,52 @@ func TestDownloadCancellationStopsMediaRequest(t *testing.T) {
 		t.Fatal("partial download published")
 	}
 }
+
+func TestOfflineListContextCancelledSkipsRequest(t *testing.T) {
+	client := NewPikPakClient("test@example.com", "password", "")
+	taskCalls := 0
+	client.Client.SetTransport(mockTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/drive/v1/tasks" {
+			taskCalls++
+		}
+		return jsonResponse(req, 200, `{"tasks":[]}`), nil
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	tasks, err := client.OfflineListContext(ctx, true)
+	if err != context.Canceled {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if tasks != nil {
+		t.Fatalf("expected nil tasks, got %v", tasks)
+	}
+	if taskCalls != 0 {
+		t.Fatalf("expected no /drive/v1/tasks request, got %d", taskCalls)
+	}
+}
+
+func TestOfflineListContextPaginationMergesPages(t *testing.T) {
+	client := NewPikPakClient("test@example.com", "password", "")
+	var tokens []string
+	client.Client.SetTransport(mockTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/drive/v1/tasks" {
+			return jsonResponse(req, 200, `{"captcha_token":"captcha"}`), nil
+		}
+		token := req.URL.Query().Get("page_token")
+		tokens = append(tokens, token)
+		if token == "" {
+			return jsonResponse(req, 200, `{"tasks":[{"id":"task-1"}],"next_page_token":"page-2"}`), nil
+		}
+		return jsonResponse(req, 200, `{"tasks":[{"id":"task-2"}]}`), nil
+	}))
+	tasks, err := client.OfflineListContext(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 2 || tasks[0].ID != "task-1" || tasks[1].ID != "task-2" {
+		t.Fatalf("unexpected tasks: %+v", tasks)
+	}
+	if len(tokens) != 2 || tokens[0] != "" || tokens[1] != "page-2" {
+		t.Fatalf("unexpected page tokens: %q", tokens)
+	}
+}

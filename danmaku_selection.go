@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"UltimateAnime/pkg/bilibili"
 )
@@ -175,12 +177,45 @@ func (a *App) RefreshEpisodeDanmaku(subjectID int, episode float64) string {
 			a.startTaskDanmaku(task, true)
 			return "Started"
 		}
+		key := downloadKey(subjectID, episode)
+		ctx, cancel, token, ok := a.claimManualDanmaku(key)
+		if !ok {
+			return "Started" // 同一集的刷新已在进行，合并为一次。
+		}
 		go func() {
-			ctx, cancel := a.bilibiliContext()
 			defer cancel()
+			// Only the job that still owns the entry removes it, on every exit path.
+			defer a.releaseTaskDanmaku(key, token)
 			a.prepareDanmaku(ctx, subjectID, episode, file, true)
 		}()
 		return "Started"
 	}
 	return "Error: 未找到追番记录"
+}
+
+// manualDanmakuTimeout bounds refreshes for videos without a tracked download task.
+const manualDanmakuTimeout = 30 * time.Second
+
+// claimManualDanmaku registers an untracked refresh in the shared downloadDanmaku
+// cancel table: repeated clicks collapse into one job, shutdown cancels it, and a
+// tracked task for the same episode can take it over. It reports false while a
+// job for key is still running.
+func (a *App) claimManualDanmaku(key string) (context.Context, context.CancelFunc, uint64, bool) {
+	a.downloadMu.Lock()
+	defer a.downloadMu.Unlock()
+	if a.downloadDanmaku[key] != nil {
+		return nil, nil, 0, false
+	}
+	if a.downloadDanmaku == nil {
+		a.downloadDanmaku = map[string]context.CancelFunc{}
+	}
+	if a.downloadDanmakuTokens == nil {
+		a.downloadDanmakuTokens = map[string]uint64{}
+	}
+	ctx, cancel := context.WithTimeout(a.taskContext(), manualDanmakuTimeout)
+	a.downloadDanmakuSeq++
+	token := a.downloadDanmakuSeq
+	a.downloadDanmaku[key] = cancel
+	a.downloadDanmakuTokens[key] = token
+	return ctx, cancel, token, true
 }

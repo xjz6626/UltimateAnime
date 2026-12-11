@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,13 +24,22 @@ import (
 
 const webPort = "54322"
 
+// webResyncMessage is queued in place of dropped events; the SSE handler turns
+// it into "event: resync" so the browser reloads state it may have missed.
+// JSON-encoded events never start with a NUL byte, so it cannot collide.
+var webResyncMessage = []byte("\x00resync")
+
+type webEventClient struct {
+	needsResync bool
+}
+
 type webEventHub struct {
 	mu      sync.Mutex
-	clients map[chan []byte]struct{}
+	clients map[chan []byte]*webEventClient
 }
 
 func newWebEventHub() *webEventHub {
-	return &webEventHub{clients: make(map[chan []byte]struct{})}
+	return &webEventHub{clients: make(map[chan []byte]*webEventClient)}
 }
 
 func (h *webEventHub) publish(name string, data any) {
@@ -44,10 +55,19 @@ func (h *webEventHub) publish(name string, data any) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for client := range h.clients {
+	for client, state := range h.clients {
+		if state.needsResync {
+			select {
+			case client <- webResyncMessage:
+				state.needsResync = false
+			default: // Still full; the pending resync also covers this message.
+				continue
+			}
+		}
 		select {
 		case client <- message:
 		default: // A slow browser must not block downloads or logging.
+			state.needsResync = true
 		}
 	}
 }
@@ -55,7 +75,7 @@ func (h *webEventHub) publish(name string, data any) {
 func (h *webEventHub) subscribe() (chan []byte, func()) {
 	client := make(chan []byte, 32)
 	h.mu.Lock()
-	h.clients[client] = struct{}{}
+	h.clients[client] = &webEventClient{}
 	h.mu.Unlock()
 	return client, func() {
 		h.mu.Lock()
@@ -70,12 +90,18 @@ func (a *App) startWebServer(ctx context.Context) {
 		log.Printf("remote web assets unavailable: %v", err)
 		return
 	}
-	handler := a.webHandler(dist)
+	// Detect Tailscale first so its address can be added to the Host allowlist.
+	address, tailscaleErr := tailscaleIPv4()
+	var extraHosts []string
+	if tailscaleErr == nil {
+		extraHosts = append(extraHosts, address)
+	}
+	handler := a.webHandler(dist, extraHosts...)
 	a.listenWeb(ctx, handler, "127.0.0.1")
-	if address, err := tailscaleIPv4(); err == nil {
+	if tailscaleErr == nil {
 		a.listenWeb(ctx, handler, address)
 	} else {
-		log.Printf("Tailscale web listener unavailable: %v", err)
+		log.Printf("Tailscale web listener unavailable: %v", tailscaleErr)
 	}
 }
 
@@ -147,7 +173,7 @@ func tailscaleIPv4() (string, error) {
 	return "", errors.New("Tailscale IPv4 address not found; connect Tailscale and restart the app")
 }
 
-func (a *App) webHandler(dist fs.FS) http.Handler {
+func (a *App) webHandler(dist fs.FS, extraHosts ...string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/rpc", a.handleWebRPC)
 	mux.HandleFunc("/api/events", a.handleWebEvents)
@@ -168,15 +194,60 @@ func (a *App) webHandler(dist fs.FS) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(index)
 	})
-	return webHeaders(mux)
+	return webHeaders(mux, extraHosts...)
 }
 
-func webHeaders(next http.Handler) http.Handler {
+func webHeaders(next http.Handler, extraHosts ...string) http.Handler {
+	allowedHosts := append([]string(nil), extraHosts...)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		if !webHostAllowed(r.Host, allowedHosts) {
+			// Unknown Host headers are refused to defeat DNS rebinding.
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// webHostAllowed accepts loopback hosts and the detected Tailscale IPs, with or
+// without a port. Any other name, including rebinding domains, is refused.
+func webHostAllowed(host string, extraHosts []string) bool {
+	name := host
+	bracketed := strings.HasPrefix(host, "[")
+	if h, port, err := net.SplitHostPort(host); err == nil {
+		if port == "" || strings.Trim(port, "0123456789") != "" {
+			return false
+		}
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return false
+		}
+		name = h
+	} else if bracketed && strings.HasSuffix(host, "]") {
+		name = host[1 : len(host)-1]
+	} else if strings.ContainsAny(host, ":[]") {
+		return false
+	}
+	if name == "" {
+		return false
+	}
+	if strings.EqualFold(name, "localhost") {
+		return !bracketed
+	}
+	addr, err := netip.ParseAddr(name)
+	if err != nil || addr.Zone() != "" || addr.Is6() != bracketed {
+		return false
+	}
+	if addr == netip.AddrFrom4([4]byte{127, 0, 0, 1}) || addr == netip.IPv6Loopback() {
+		return true
+	}
+	for _, extra := range extraHosts {
+		if allowed, err := netip.ParseAddr(extra); err == nil && allowed == addr {
+			return true
+		}
+	}
+	return false
 }
 
 func sameOrigin(r *http.Request) bool {
@@ -188,7 +259,8 @@ func sameOrigin(r *http.Request) bool {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
-	return strings.EqualFold(u.Host, r.Host) || strings.EqualFold(u.Host, r.Header.Get("X-Forwarded-Host"))
+	// Only the allowlisted Host header counts; X-Forwarded-Host is client-controlled.
+	return u.Host != "" && strings.EqualFold(u.Host, r.Host)
 }
 
 type webRPCRequest struct {
@@ -453,7 +525,11 @@ func (a *App) handleWebEvents(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case message := <-client:
-			fmt.Fprintf(w, "data: %s\n\n", message)
+			if bytes.Equal(message, webResyncMessage) {
+				fmt.Fprint(w, "event: resync\ndata: {}\n\n")
+			} else {
+				fmt.Fprintf(w, "data: %s\n\n", message)
+			}
 			flusher.Flush()
 		case <-keepalive.C:
 			fmt.Fprint(w, ": keepalive\n\n")

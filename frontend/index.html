@@ -1,13 +1,17 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <meta name="theme-color" content="#1b1631"/>
     <title>UltimateAnime</title>
+    <script>
+      // 首帧前应用主题，避免闪烁
+      try { if (localStorage.getItem('ua-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}
+    </script>
 </head>
 <body>
 <div id="app"></div>
 <script src="./src/main.js" type="module"></script>
 </body>
 </html>
-

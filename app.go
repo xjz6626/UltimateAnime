@@ -25,42 +25,50 @@ import (
 
 // App application struct
 type App struct {
-	ctx                 context.Context
-	configMgr           *config.Manager
-	pikpakClient        *pikpak.PikPakClient
-	bangumiClient       *bangumi.BangumiClient
-	crawler             *crawler.Crawler
-	imgProxy            *imgproxy.Proxy     // 图片代理服务
-	logHistory          []map[string]string // 日志历史
-	logMu               sync.RWMutex
-	followMu            sync.Mutex
-	downloadMu          sync.Mutex
-	downloads           map[string]DownloadTask
-	downloadDanmaku     map[string]context.CancelFunc
-	downloadSlots       chan struct{}
-	downloadRuns        map[string]*downloadRun
-	workCtx             context.Context
-	workCancel          context.CancelFunc
-	playerMu            sync.Mutex
-	playerSessions      map[string]*playerSession
-	embeddedPlayer      *embeddedPlayback
-	nextPlayback        *NextPlayback
-	nextPlaybackCancel  context.CancelFunc
-	calendarMu          sync.Mutex
-	airingMu            sync.Mutex
-	progressMu          sync.Mutex
-	mappingMu           sync.Mutex
-	searchMu            sync.Mutex
-	danmakuMu           sync.Mutex
-	bilibiliLoginMu     sync.Mutex
-	bilibiliLogin       *bilibiliLoginSession
-	searches            map[string]context.CancelFunc
-	webEvents           *webEventHub
-	loginMu             sync.Mutex
-	taskMu              sync.Mutex
-	stateMu             sync.RWMutex
-	currentAccountIndex int               // 当前使用的账号索引
-	blockedAccounts     map[string]string // 账号封禁状态 map[username]date (YYYY-MM-DD)
+	ctx           context.Context
+	configMgr     *config.Manager
+	pikpakClient  *pikpak.PikPakClient
+	bangumiClient *bangumi.BangumiClient
+	crawler       *crawler.Crawler
+	imgProxy      *imgproxy.Proxy     // 图片代理服务
+	logHistory    []map[string]string // 日志历史
+	logMu         sync.RWMutex
+	followMu      sync.Mutex
+	// Lock order: downloadMu before followMu/danmakuMu; never take downloadMu while holding followMu.
+	downloadMu            sync.Mutex
+	downloads             map[string]DownloadTask
+	downloadDanmaku       map[string]context.CancelFunc
+	downloadDanmakuTokens map[string]uint64 // owner job of each downloadDanmaku entry; protected by downloadMu
+	downloadDanmakuSeq    uint64            // protected by downloadMu
+	downloadPersist       downloadPersistState
+	downloadClientMu      sync.Mutex
+	downloadClients       map[string]cachedDownloadClient // non-current task accounts; protected by downloadClientMu
+	downloadSlots         chan struct{}
+	downloadRuns          map[string]*downloadRun
+	workCtx               context.Context
+	workCancel            context.CancelFunc
+	playerMu              sync.Mutex
+	playerSessions        map[string]*playerSession
+	embeddedPlayer        *embeddedPlayback
+	nextPlayback          *NextPlayback
+	nextPlaybackCancel    context.CancelFunc
+	calendarMu            sync.Mutex
+	airingMu              sync.Mutex
+	progressMu            sync.Mutex
+	mappingMu             sync.Mutex
+	searchMu              sync.Mutex
+	danmakuMu             sync.Mutex
+	bilibiliLoginMu       sync.Mutex
+	bilibiliLogin         *bilibiliLoginSession
+	searches              map[string]context.CancelFunc
+	webEvents             *webEventHub
+	loginMu               sync.Mutex
+	storageClearMu        sync.Mutex
+	storageClearing       map[string]struct{} // accounts with a running ClearPikPakStorage; protected by storageClearMu
+	taskMu                sync.Mutex
+	stateMu               sync.RWMutex
+	currentAccountIndex   int               // 当前使用的账号索引
+	blockedAccounts       map[string]string // 账号封禁状态 map[username]date (YYYY-MM-DD)
 }
 
 type bangumiCacheEntry[T any] struct {
@@ -429,7 +437,7 @@ func (a *App) Log(level, message string) {
 	logEntry := map[string]string{
 		"level":   level,
 		"message": message,
-		"time":    time.Now().Format("15:04:05"),
+		"time":    time.Now().Format("2006-01-02 15:04:05"),
 	}
 
 	// 保存到历史
@@ -1327,53 +1335,82 @@ func (a *App) DeleteEpisodeData(subjectID int, epSort float64) string {
 
 // ClearPikPakStorage 手动清空指定 PikPak 账号的云盘空间
 // username: 要清空的账号，如果为空则清空当前登录账号
+// 同一账号同时只允许一个清空任务；后台任务绑定 workCtx，应用退出后不再启动或汇报。
 func (a *App) ClearPikPakStorage(username string) string {
+	if a.taskContext().Err() != nil {
+		return "Error: 应用正在退出"
+	}
 	client := a.currentPikPakClient()
-	// 如果指定了账号，需要先登录
-	if username != "" && (client == nil || client.Username != username) {
+	target := username
+	if target == "" {
+		if client == nil {
+			return "Error: 请先登录 PikPak"
+		}
+		target = client.Username
+	}
+	if !a.beginStorageClear(target) {
+		return fmt.Sprintf("Error: 账号 %s 正在清空中，请稍候", target)
+	}
+	started := false
+	defer func() {
+		if !started {
+			a.endStorageClear(target)
+		}
+	}()
+	// 如果指定了其他账号，需要先登录
+	if client == nil || client.Username != target {
 		settings := a.configMgr.Snapshot().GlobalSettings
 		password := settings.PikPakPassword
 		if password == "" {
 			return "Error: 未配置密码"
 		}
-
-		a.Log("INFO", fmt.Sprintf("🔐 切换到账号 %s 进行清空操作...", username))
-		proxy := settings.Proxy
-		client := pikpak.NewPikPakClient(username, password, proxy)
-
+		a.Log("INFO", fmt.Sprintf("🔐 切换到账号 %s 进行清空操作...", target))
+		client = pikpak.NewPikPakClient(target, password, settings.Proxy)
 		if err := client.Login(); err != nil {
 			return fmt.Sprintf("Error: 登录失败 %v", err)
 		}
-
-		// 临时使用这个客户端进行清空
-		a.Log("INFO", fmt.Sprintf("🧹 开始清空账号 %s 的云盘空间...", username))
-		go func(c *pikpak.PikPakClient, user string) {
-			if err := c.ClearStorage(); err != nil {
-				a.Log("ERROR", fmt.Sprintf("❌ 账号 %s 清空失败: %v", user, err))
-			} else {
-				a.Log("SUCCESS", fmt.Sprintf("✅ 账号 %s 的云盘空间已清空（所有文件已永久删除）", user))
-			}
-		}(client, username)
-
-		return "Started"
 	}
-
-	// 清空当前账号
-	if client == nil {
-		return "Error: 请先登录 PikPak"
-	}
-
-	currentUsername := client.Username
-	a.Log("INFO", fmt.Sprintf("🧹 开始清空账号 %s 的云盘空间...", currentUsername))
-
+	a.Log("INFO", fmt.Sprintf("🧹 开始清空账号 %s 的云盘空间...", target))
+	started = true
 	// 异步执行清理，避免阻塞前端
-	go func() {
-		if err := client.ClearStorage(); err != nil {
-			a.Log("ERROR", fmt.Sprintf("❌ 清空失败: %v", err))
-		} else {
-			a.Log("SUCCESS", fmt.Sprintf("✅ 账号 %s 的云盘空间已清空（所有文件已永久删除）", currentUsername))
-		}
-	}()
-
+	go a.runStorageClear(client, target)
 	return "Started"
+}
+
+// runStorageClear owns the account's clearing mark and releases it on every exit path.
+func (a *App) runStorageClear(client *pikpak.PikPakClient, username string) {
+	defer a.endStorageClear(username)
+	ctx := a.taskContext()
+	if ctx.Err() != nil {
+		return
+	}
+	err := client.ClearStorage()
+	if ctx.Err() != nil {
+		return // 应用已退出，不再汇报
+	}
+	if err != nil {
+		a.Log("ERROR", fmt.Sprintf("❌ 账号 %s 清空失败: %v", username, err))
+		return
+	}
+	a.Log("SUCCESS", fmt.Sprintf("✅ 账号 %s 的云盘空间已清空（所有文件已永久删除）", username))
+}
+
+// beginStorageClear marks username as being cleared; false while a clear for it is running.
+func (a *App) beginStorageClear(username string) bool {
+	a.storageClearMu.Lock()
+	defer a.storageClearMu.Unlock()
+	if _, busy := a.storageClearing[username]; busy {
+		return false
+	}
+	if a.storageClearing == nil {
+		a.storageClearing = map[string]struct{}{}
+	}
+	a.storageClearing[username] = struct{}{}
+	return true
+}
+
+func (a *App) endStorageClear(username string) {
+	a.storageClearMu.Lock()
+	defer a.storageClearMu.Unlock()
+	delete(a.storageClearing, username)
 }

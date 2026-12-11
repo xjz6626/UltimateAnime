@@ -48,3 +48,8 @@ downloads.json.bak
 *.ua.resume.json
 *.ua.resume.json.bak
 /player/runtime/mpv.exe.gz
+anime/
+frontend/.tpl/
+.*.json-*
+*.backeup*
+*.bakeup*

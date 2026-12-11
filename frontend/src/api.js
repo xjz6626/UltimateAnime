@@ -67,6 +67,29 @@ export const ClearBilibiliLogin = () => invoke('ClearBilibiliLogin');
 const listeners = new Map();
 let eventSource;
 
+// Desktop events are in-process; in web mode only an OPEN EventSource delivers pushes.
+export const isEventStreamConnected = () => !isWebMode() || eventSource?.readyState === EventSource.OPEN;
+
+// Each listener is isolated so one failing consumer cannot starve the others.
+function emit(name, data) {
+  for (const listener of [...(listeners.get(name) || [])]) {
+    try {
+      listener(data);
+    } catch (err) {
+      console.error(`事件 ${name} 的监听器执行失败`, err);
+    }
+  }
+}
+
+function parseEventData(raw) {
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
 function waitForEventStream(signal) {
   if (!isWebMode() || eventSource?.readyState === EventSource.OPEN) return Promise.resolve();
   const source = eventSource;
@@ -117,19 +140,29 @@ export function EventsOn(name, callback) {
   listeners.get(name).add(callback);
   if (!eventSource) {
     eventSource = new EventSource('/api/events');
+    let openedBefore = false;
     eventSource.addEventListener('open', () => {
-      for (const listener of listeners.get('connection-restored') || []) listener();
+      // Pages load their own snapshot on mount; only a reconnect may have missed events.
+      if (openedBefore) emit('connection-restored');
+      openedBefore = true;
     });
+    // Named SSE event (`event: resync`): the server asks consumers to reload a snapshot.
+    eventSource.addEventListener('resync', (event) => emit('resync', parseEventData(event?.data)));
     eventSource.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      for (const listener of listeners.get(message.name) || []) {
-        listener(message.data);
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch (err) {
+        console.error('无法解析事件消息', err);
+        return;
       }
+      if (!message || typeof message.name !== 'string') return;
+      emit(message.name, message.data);
     };
   }
   return () => {
     listeners.get(name)?.delete(callback);
-    if ([...listeners.values()].every((set) => set.size === 0)) {
+    if (eventSource && [...listeners.values()].every((set) => set.size === 0)) {
       eventSource.close();
       eventSource = undefined;
     }

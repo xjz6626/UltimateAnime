@@ -23,11 +23,17 @@ export function useContinueWatching() {
     } catch (err) { if (alive) error.value = String(err); }
     finally { delete busy.value[key]; }
   };
+  const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  const poll = () => { if (!pageHidden()) refresh(); };
   onMounted(() => {
-    stops = ['playback-progress', 'download-complete', 'connection-restored'].map(event => EventsOn(event, refresh));
-    refresh(); timer = setInterval(refresh, 15000);
+    stops = ['playback-progress', 'download-complete', 'connection-restored', 'resync'].map(event => EventsOn(event, refresh));
+    refresh(); timer = setInterval(poll, 15000);
   });
-  onUnmounted(() => { alive = false; generation++; clearInterval(timer); stops.forEach(stop => stop()); });
+  onUnmounted(() => {
+    alive = false; generation++;
+    clearInterval(timer); timer = undefined;
+    stops.forEach(stop => stop?.()); stops = [];
+  });
   return { items, error, loadError, busy, refresh,
     play: (item) => perform(item, PlayLocalEpisode),
     restart: (item) => perform(item, RestartLocalEpisode),

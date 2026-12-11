@@ -1,20 +1,22 @@
 <template>
-  <div class="space-y-3 rounded-lg border border-gray-700 bg-gray-900/50 p-4">
+  <div class="space-y-3 rounded-2xl border border-pink-400/30 bg-gray-900/40 p-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <p class="text-sm" :class="account.logged_in ? 'text-green-400' : 'text-gray-300'">{{ account.logged_in ? `已登录：${account.username || account.user_id}` : configured ? '已有登录信息' : '未登录，可匿名获取公开弹幕' }}</p>
+      <p class="chip max-w-full whitespace-normal text-left" :class="account.logged_in ? 'chip-green' : 'chip-muted'">{{ account.logged_in ? `已登录：${account.username || account.user_id}` : configured ? '已有登录信息' : '未登录，可匿名获取公开弹幕' }}</p>
       <div class="flex gap-2">
-        <button @click="start" :disabled="starting" class="min-h-[44px] rounded bg-pink-600 px-4 text-sm font-bold text-white disabled:bg-gray-700">{{ starting ? '正在获取…' : challenge ? '刷新二维码' : '扫码登录 B 站' }}</button>
-        <button v-if="configured || account.logged_in" @click="clearLogin" class="min-h-[44px] rounded bg-gray-700 px-3 text-sm text-gray-200">清除登录信息</button>
+        <button @click="start" :disabled="starting" class="btn-primary min-h-[44px] disabled:opacity-50">{{ starting ? '正在获取…' : challenge ? '刷新二维码' : '扫码登录 B 站' }}</button>
+        <button v-if="configured || account.logged_in" @click="clearLogin" class="btn-soft min-h-[44px]">清除登录信息</button>
       </div>
     </div>
     <p class="text-xs leading-relaxed text-gray-400">用自己的 B 站手机 App 扫码并确认，程序会自动保存当前账号的 Cookie，无需输入账号密码。</p>
     <div v-if="challenge" class="flex flex-col items-center gap-3 py-2">
-      <img v-if="qrImage" :src="qrImage" alt="B 站登录二维码" class="h-64 w-64 rounded-lg bg-white p-2" style="image-rendering: pixelated">
-      <p role="status" class="text-sm text-pink-300">{{ message }}</p>
-      <button @click="stop" class="min-h-[44px] px-4 text-sm text-gray-400">取消扫码</button>
+      <div class="rounded-3xl bg-white p-3 shadow-lg ring-2 ring-pink-300/60">
+        <img v-if="qrImage" :src="qrImage" alt="B 站登录二维码" class="h-64 w-64 rounded-xl bg-white p-2" style="image-rendering: pixelated">
+      </div>
+      <p role="status" class="chip chip-pink max-w-full whitespace-normal">{{ message }}</p>
+      <button @click="stop" class="btn-soft min-h-[44px]">取消扫码</button>
     </div>
-    <p v-else-if="message" role="status" class="text-sm text-green-400">{{ message }}</p>
-    <p v-if="error" role="alert" class="text-sm text-red-400">{{ error }}</p>
+    <p v-else-if="message" role="status" class="chip chip-green max-w-full whitespace-normal text-left">{{ message }}</p>
+    <p v-if="error" role="alert" class="chip chip-red max-w-full whitespace-normal text-left">{{ error }}</p>
   </div>
 </template>
 

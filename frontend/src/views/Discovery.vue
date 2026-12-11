@@ -1,33 +1,30 @@
 <template>
   <div class="p-4 sm:p-6">
-    <h1 class="mb-4 text-xl font-bold text-white sm:text-2xl">📅 当季新番</h1>
+    <h1 class="page-title mb-4 text-gray-50">✨ <span class="text-anime-gradient">当季新番</span></h1>
     
-    <div v-if="loading" class="text-gray-400 animate-pulse">
-      <p>正在加载新番列表...</p>
+    <div v-if="loading" class="text-gray-300">
+      <p class="flex items-center gap-2"><span class="sakura-spinner sakura-spinner-sm" aria-hidden="true"></span>正在加载新番列表...</p>
       <div class="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        <div v-for="i in 6" :key="i" class="bg-gray-800 p-4 rounded h-32"></div>
+        <div v-for="i in 6" :key="i" class="skeleton h-32"></div>
       </div>
     </div>
     
     <div v-else-if="error" class="text-red-400">
       <p>加载失败: {{ error }}</p>
-      <button @click="fetchCalendar" class="mt-2 px-4 py-2 bg-pink-600 rounded text-white text-sm">重试</button>
+      <button @click="fetchCalendar" class="btn-primary mt-2 min-h-[44px] px-4 py-2 text-sm">重试</button>
     </div>
     
     <div v-else class="space-y-6 pb-10">
       <!-- 星期导航栏 -->
-      <div ref="weekdayNav" class="flex gap-2 overflow-x-auto overscroll-x-contain border-b border-gray-700 pb-2">
-        <button 
-          v-for="day in sortedCalendar" 
+      <div ref="weekdayNav" class="flex gap-3 overflow-x-auto overscroll-x-contain px-2 pb-3 pt-2">
+        <button
+          v-for="(day, index) in sortedCalendar"
           :key="day.weekday.id"
           @click="selectDay(day.weekday.id)"
           :data-weekday-id="day.weekday.id"
-          :class="[
-            'min-h-[44px] px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap',
-            activeDayId === day.weekday.id 
-              ? 'bg-pink-600 text-white shadow-lg scale-105' 
-              : 'bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-white'
-          ]"
+          class="day-sticker min-h-[44px] shrink-0"
+          :class="{ 'is-active': activeDayId === day.weekday.id, 'is-today': todayId === day.weekday.id }"
+          :style="{ '--tilt': ['-2deg', '1.5deg', '-1deg', '2.5deg', '-2.5deg', '1deg', '-1.5deg'][index % 7] }"
         >
           {{ day.weekday.cn }}
         </button>
@@ -35,36 +32,39 @@
 
       <!-- 番剧列表 -->
       <div v-if="activeDayData" class="animate-fade-in">
-        <p v-if="!activeDayData.items.length" class="text-gray-400">当天暂无放送安排</p>
+        <div v-if="!activeDayData.items.length" class="empty-state">
+          <div class="mascot-sm mascot" aria-hidden="true"></div>
+          <p>当天暂无放送安排</p>
+        </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-          <div v-for="item in activeDayData.items" :key="item.id" @click="showDetail(item)" class="bg-gray-800 p-3 rounded hover:bg-gray-700 transition group cursor-pointer border border-transparent hover:border-pink-500/30">
+          <div v-for="item in activeDayData.items" :key="item.id" @click="showDetail(item)" class="ua-card ua-card-hover group p-3 text-left">
             <div class="flex gap-3">
-              <div class="w-20 h-28 flex-shrink-0 bg-gray-700 rounded overflow-hidden relative">
+              <div class="relative h-28 w-20 shrink-0 overflow-hidden rounded-xl bg-gray-700">
                  <img v-if="item.images" :src="proxyImg(item.images.common || item.images.medium)" @error="onImgError($event, item.images.common || item.images.medium)" referrerpolicy="no-referrer" class="w-full h-full object-cover group-hover:scale-110 transition duration-300" loading="lazy" />
-                 <div class="absolute top-0 right-0 bg-pink-600 text-white text-[10px] px-1.5 py-0.5 rounded-bl" v-if="item.rating && item.rating.score >= 8">
-                   {{ item.rating.score }}
+                 <div class="absolute right-1 top-1 rounded-full bg-gradient-to-r from-pink-600 to-violet-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-glow" v-if="item.rating && item.rating.score >= 8">
+                   ★ {{ item.rating.score }}
                  </div>
               </div>
-              <div class="flex-1 min-w-0 flex flex-col justify-between py-1">
+              <div class="flex min-w-0 flex-1 flex-col justify-between gap-2 py-1">
                 <div>
-                  <h3 class="text-sm font-bold text-white truncate leading-tight mb-1" :title="item.name_cn || item.name">{{ item.name_cn || item.name }}</h3>
+                  <h3 class="mb-1 truncate text-sm font-bold leading-tight text-gray-50" :title="item.name_cn || item.name">{{ item.name_cn || item.name }}</h3>
                   <p class="text-xs text-gray-400 truncate" :title="item.name">{{ item.name }}</p>
-                  <span v-if="item.followed_continuation || item.next_quarter_continuation" class="inline-block mt-1 rounded bg-amber-900/40 px-2 py-0.5 text-[10px] text-amber-300">
+                  <span v-if="item.followed_continuation || item.next_quarter_continuation" class="chip chip-amber mt-1 inline-block whitespace-normal px-2 py-0.5 text-[10px]">
                     {{ item.next_quarter_continuation ? '已追·下季度续播' : '已追·跨季续播' }}<span v-if="item.next_airing_at * 1000 > Date.now()"> · 下集预计 {{ formatAirTime(item.next_airing_at) }}</span>
                   </span>
                 </div>
                 
                 <div class="space-y-2">
-                  <div class="flex items-center justify-between text-xs text-gray-500">
+                  <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-gray-400">
                      <span>{{ item.air_date }}</span>
-                     <span v-if="item.collection" class="text-pink-400">{{ item.collection.doing || 0 }}人在追</span>
+                     <span v-if="item.collection" class="chip chip-pink px-2 py-0.5 text-[10px]">{{ item.collection.doing || 0 }}人在追</span>
                   </div>
                   
                   <!-- 追番按钮 -->
                   <button 
                     @click.stop="toggleCollection(item)"
-                    class="flex min-h-[44px] w-full items-center justify-center gap-1 rounded py-1.5 text-sm font-bold transition-colors sm:min-h-0 sm:text-xs"
-                    :class="item.is_collected ? 'bg-gray-700 text-gray-300 hover:bg-red-900/50 hover:text-red-400' : 'bg-pink-600 text-white hover:bg-pink-700'"
+                    class="min-h-[44px] w-full py-1.5 text-sm sm:min-h-0 sm:text-xs"
+                    :class="item.is_collected ? 'btn-soft enabled:hover:border-red-400/60 enabled:hover:bg-red-500/10 enabled:hover:text-red-500' : 'btn-primary'"
                   >
                     <span v-if="item.is_collected">❤️ 已追番</span>
                     <span v-else>🤍 追番</span>
@@ -75,65 +75,68 @@
           </div>
         </div>
       </div>
-      <p v-else class="text-gray-400">暂无新番日历数据</p>
+      <div v-else class="empty-state">
+        <div class="mascot" aria-hidden="true"></div>
+        <p>暂无新番日历数据</p>
+      </div>
     </div>
 
     <!-- 详情弹窗 -->
     <div v-if="selectedItem" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click="closeDetail()">
-      <div class="h-[100dvh] w-full overflow-y-auto overscroll-contain bg-gray-900 shadow-2xl sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-xl sm:border sm:border-gray-700" @click.stop>
+      <div class="ua-panel h-[100dvh] w-full overflow-y-auto overscroll-contain sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-3xl sm:border" @click.stop>
         <div v-if="detailLoading" class="p-10 text-center text-gray-400">
-          <div class="animate-spin text-4xl mb-4">⏳</div>
+          <div class="sakura-spinner mb-4" aria-hidden="true"></div>
           <p>正在获取详细信息...</p>
         </div>
         <div v-else-if="detailError" class="p-10 text-center text-red-400">
           <p>获取失败: {{ detailError }}</p>
-          <button @click="closeDetail()" class="mt-4 px-4 py-2 bg-gray-800 rounded">关闭</button>
+          <button @click="closeDetail()" class="btn-soft mt-4 min-h-[44px] px-4 py-2">关闭</button>
         </div>
         <div v-else-if="detailData" class="relative">
           <!-- 顶部大图背景 -->
           <div class="h-32 overflow-hidden relative sm:h-48">
              <img :src="proxyImg(detailData.subject.images.large)" @error="onImgError($event, detailData.subject.images.large)" referrerpolicy="no-referrer" class="w-full object-cover opacity-30 blur-sm transform scale-110">
              <div class="absolute inset-0 bg-gradient-to-b from-transparent to-gray-900"></div>
-             <button @click="closeDetail()" aria-label="关闭详情" class="absolute top-3 right-3 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 sm:top-4 sm:right-4">✕</button>
+             <button @click="closeDetail()" aria-label="关闭详情" class="btn-soft absolute right-3 top-3 h-11 w-11 rounded-full bg-black/60 text-white enabled:hover:bg-black/80 enabled:hover:text-white sm:right-4 sm:top-4">✕</button>
           </div>
           
           <div class="relative -mt-10 flex flex-col items-start gap-4 px-4 pb-6 sm:-mt-20 sm:gap-6 sm:px-8 sm:pb-8 md:flex-row">
             <!-- 封面图 -->
-            <div class="w-28 flex-shrink-0 rounded-lg overflow-hidden border-4 border-gray-800 bg-gray-800 shadow-2xl sm:w-40 md:w-48">
+            <div class="w-28 shrink-0 overflow-hidden rounded-2xl border-4 border-gray-800 bg-gray-800 shadow-glow sm:w-40 md:w-48">
               <img :src="proxyImg(detailData.subject.images.large || detailData.subject.images.common)" @error="onImgError($event, detailData.subject.images.large || detailData.subject.images.common)" referrerpolicy="no-referrer" class="w-full h-auto block">
             </div>
             
             <!-- 信息区域 -->
             <div class="min-w-0 flex-1 pt-1 text-left md:pt-20">
-              <h2 class="mb-1 break-words text-2xl font-bold text-white sm:text-3xl">{{ detailData.subject.name_cn || detailData.subject.name }}</h2>
+              <h2 class="mb-1 break-words text-2xl font-bold text-gray-50 sm:text-3xl">{{ detailData.subject.name_cn || detailData.subject.name }}</h2>
               <p class="text-gray-400 text-sm mb-4">{{ detailData.subject.name }}</p>
               
-              <div class="mb-6 flex flex-wrap gap-2 text-sm sm:gap-4">
-                <div class="bg-gray-800 px-3 py-1 rounded text-pink-400 font-bold">
+              <div class="mb-6 flex flex-wrap gap-2">
+                <div class="chip chip-pink">
                   评分: {{ detailData.subject.rating.score }}
                 </div>
-                <div class="bg-gray-800 px-3 py-1 rounded text-blue-400">
+                <div class="chip chip-blue">
                   {{ detailData.subject.date }} 开播
                 </div>
-                <div class="bg-gray-800 px-3 py-1 rounded text-green-400">
+                <div class="chip chip-green">
                   总集数: {{ detailData.subject.total_episodes || detailData.subject.eps || '?' }}
                 </div>
-                <div :title="`进度来源：${detailData.progress_source || 'Bangumi'}`" class="bg-pink-900/50 px-3 py-1 rounded text-pink-300 border border-pink-500/30">
+                <div :title="`进度来源：${detailData.progress_source || 'Bangumi'}`" class="chip chip-violet">
                   更新至: 第 {{ detailData.current_episode }} 话
                 </div>
               </div>
 
               <div class="mb-6">
-                <h3 class="text-lg font-bold text-white mb-2">简介</h3>
+                <h3 class="mb-2 text-lg font-bold text-gray-50">简介</h3>
                 <p class="text-gray-400 text-sm leading-relaxed max-h-32 overflow-y-auto pr-2">{{ detailData.subject.summary || '暂无简介' }}</p>
               </div>
 
-              <button @click="toggleFollow" class="mb-4 mr-3 min-h-[44px] rounded border border-pink-500/40 bg-gray-800 px-4 text-sm text-pink-300">{{ detailData.is_followed ? '取消追番（保留记录）' : '追番' }}</button>
-              <button @click="requestDanmakuSource(detailData.subject.id, detailData.episodes[0]?.sort || 1, true, detailData.episodes)" class="mb-4 min-h-[44px] rounded border border-pink-500/40 bg-gray-800 px-4 text-sm text-pink-300">💬 选择／更换 B 站弹幕</button>
+              <button @click="toggleFollow" class="mb-4 mr-3 min-h-[44px] px-4 text-sm" :class="detailData.is_followed ? 'btn-soft' : 'btn-primary'">{{ detailData.is_followed ? '取消追番（保留记录）' : '追番' }}</button>
+              <button @click="requestDanmakuSource(detailData.subject.id, detailData.episodes[0]?.sort || 1, true, detailData.episodes)" class="btn-outline mb-4 min-h-[44px] px-4 text-sm">💬 选择／更换 B 站弹幕</button>
 
               <!-- 剧集列表预览 -->
               <div>
-                <h3 class="text-lg font-bold text-white mb-3">剧集列表 <span class="text-xs font-normal text-gray-500 ml-2" v-if="isWebMode()"><span class="lg:hidden">点按集数选择下载或标记观看</span><span class="hidden lg:inline">左键下载，右键标记观看</span></span><span v-else class="text-xs font-normal text-gray-500 ml-2">左键播放/下载，右键标记观看，中键删除</span></h3>
+                <h3 class="mb-3 text-lg font-bold text-gray-50">剧集列表 <span class="text-xs font-normal text-gray-500 ml-2" v-if="isWebMode()"><span class="lg:hidden">点按集数选择下载或标记观看</span><span class="hidden lg:inline">左键下载，右键标记观看</span></span><span v-else class="text-xs font-normal text-gray-500 ml-2">左键播放/下载，右键标记观看，中键删除</span></h3>
                 <div class="grid grid-cols-4 gap-2 overflow-y-auto pr-2 sm:grid-cols-4 md:max-h-40 md:grid-cols-6">
                   <div v-for="ep in detailData.episodes" :key="ep.id || ep.sort" class="flex min-w-0 gap-0.5">
                   <button type="button"
@@ -141,7 +144,7 @@
                        @contextmenu.prevent="handleEpisodeContext(ep)"
                        @mousedown.middle.prevent="handleEpisodeDelete(ep)"
                        @keydown.enter.prevent="episodeAction = ep"
-                       class="relative min-w-0 flex-1 flex min-h-[44px] cursor-pointer items-center justify-center truncate rounded border border-transparent px-2 py-1.5 text-center text-sm transition-colors md:min-h-0 md:text-xs"
+                       class="relative flex aspect-square min-h-[44px] min-w-0 max-w-[44px] flex-1 cursor-pointer items-center justify-center truncate rounded-xl border border-transparent px-2 text-center text-sm font-bold transition-colors hover:border-sakura-400 md:min-h-0 md:text-xs"
                        :class="getEpisodeClass(ep)"
                        :title="ep.name_cn || ep.name"
                   >
@@ -152,7 +155,7 @@
                     <span v-if="watched(ep)" aria-label="已观看" class="absolute left-1 top-0 text-xs">✓</span>
                     <span v-if="downloaded(ep)" aria-label="已下载" class="absolute bottom-0 right-1 text-xs">↓</span>
                   </button>
-                  <button @click="episodeAction = ep" :aria-label="`第 ${ep.sort} 集操作`" class="rounded bg-gray-800 px-1 text-gray-300">⋯</button>
+                  <button @click="episodeAction = ep" :aria-label="`第 ${ep.sort} 集操作`" class="btn-soft px-1">⋯</button>
                   </div>
                 </div>
               </div>
@@ -164,11 +167,11 @@
 
     <!-- 磁力选择弹窗 -->
     <div v-if="showMagnetPicker" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click.self="showMagnetPicker = false">
-      <div class="flex h-[100dvh] w-full flex-col overflow-hidden bg-gray-900 shadow-2xl sm:h-auto sm:max-h-[80vh] sm:max-w-4xl sm:rounded-xl sm:border sm:border-gray-700">
-        <div class="shrink-0 border-b border-gray-700 p-4 sm:p-6">
+      <div class="ua-panel flex h-[100dvh] w-full flex-col overflow-hidden sm:h-auto sm:max-h-[80vh] sm:max-w-4xl sm:rounded-3xl sm:border">
+        <div class="shrink-0 border-b border-gray-700/60 p-4 sm:p-6">
           <div class="flex items-center justify-between mb-4">
-            <h2 class="text-lg font-bold text-white sm:text-xl">选择磁力链接 - 第 {{ magnetPickerEp?.sort }} 集</h2>
-            <button @click="showMagnetPicker = false" aria-label="关闭磁力选择" class="h-11 w-11 shrink-0 text-2xl text-gray-400 hover:text-white">&times;</button>
+            <h2 class="text-lg font-bold text-gray-50 sm:text-xl">选择磁力链接 - 第 {{ magnetPickerEp?.sort }} 集</h2>
+            <button @click="showMagnetPicker = false" aria-label="关闭磁力选择" class="btn-soft h-11 w-11 shrink-0 rounded-full text-2xl">&times;</button>
           </div>
           
           <!-- 搜索关键词输入 -->
@@ -176,12 +179,12 @@
             <input 
               v-model="magnetSearchKeyword" 
               @keyup.enter="searchMagnetList"
-              class="min-w-0 flex-1 rounded border border-gray-700 bg-gray-800 px-4 py-2 text-base text-white focus:border-pink-500 focus:outline-none"
+              class="ua-input min-w-0 flex-1 px-4 py-2 text-base"
               placeholder="输入关键词搜索（留空使用默认）"
             />
             <button 
               @click="searchMagnetList" 
-              class="min-h-[44px] rounded bg-pink-600 px-6 py-2 font-bold text-white transition hover:bg-pink-700 disabled:bg-gray-600"
+              class="btn-primary min-h-[44px] px-6 py-2"
             >
               {{ magnetSearching ? '重新搜索' : '🔍 搜索' }}
             </button>
@@ -191,7 +194,7 @@
         <!-- 候选列表 -->
         <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
           <div v-if="magnetSearching && magnetCandidates.length === 0" class="text-center py-8 text-gray-400">
-            <div class="animate-spin inline-block w-8 h-8 border-4 border-pink-500 border-t-transparent rounded-full mb-2"></div>
+            <div class="sakura-spinner mb-2" aria-hidden="true"></div>
             <p>正在搜索...</p>
           </div>
 
@@ -207,19 +210,19 @@
               v-for="item in magnetCandidates"
               :key="item.magnet"
               @click="selectMagnet(item)"
-              class="bg-gray-800 hover:bg-gray-750 border border-gray-700 hover:border-pink-500 rounded-lg p-4 cursor-pointer transition-all"
+              class="ua-card ua-card-hover p-4 text-left"
             >
               <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div class="flex-1 min-w-0">
-                  <h3 class="text-white font-medium mb-2 break-words">{{ item.title }}</h3>
+                  <h3 class="mb-2 break-words font-medium text-gray-50">{{ item.title }}</h3>
                   <p v-if="item.match_warning" class="mb-2 text-sm text-amber-300">{{ item.match_warning }}</p>
-                  <div class="flex flex-wrap gap-3 text-xs text-gray-400">
-                    <span>📦 {{ item.size }}</span>
-                    <span>👤 {{ item.source }}</span>
-                    <span>📅 {{ item.publish_date }}</span>
+                  <div class="flex flex-wrap gap-2">
+                    <span class="chip chip-blue">📦 {{ item.size }}</span>
+                    <span class="chip chip-violet whitespace-normal break-all">👤 {{ item.source }}</span>
+                    <span class="chip chip-muted">📅 {{ item.publish_date }}</span>
                   </div>
                 </div>
-                <button class="min-h-[44px] shrink-0 self-end rounded bg-pink-600 px-4 py-2 text-sm font-bold text-white hover:bg-pink-700 sm:ml-4 sm:self-auto">
+                <button class="btn-primary min-h-[44px] shrink-0 self-end px-4 py-2 text-sm sm:ml-4 sm:self-auto">
                   选择
                 </button>
               </div>
@@ -230,18 +233,18 @@
     </div>
 
     <div v-if="selectedItem && episodeAction" role="dialog" aria-modal="true" aria-label="剧集操作" class="fixed inset-0 z-[70] flex items-end bg-black/70" @click.self="episodeAction = null">
-      <div class="mobile-action-sheet w-full rounded-t-2xl bg-gray-800 p-4 text-left shadow-2xl">
+      <div class="ua-panel mobile-action-sheet w-full rounded-t-2xl border-t p-4 text-left">
         <div class="mb-4 flex items-center justify-between gap-3">
-          <h3 class="min-w-0 truncate text-lg font-bold">第 {{ episodeAction.sort }} 集 {{ episodeAction.name_cn || episodeAction.name }}</h3>
-          <button @click="episodeAction = null" aria-label="关闭剧集操作" class="h-11 w-11 shrink-0 rounded-full bg-gray-700 text-xl">✕</button>
+          <h3 class="min-w-0 truncate text-lg font-bold text-gray-50">第 {{ episodeAction.sort }} 集 {{ episodeAction.name_cn || episodeAction.name }}</h3>
+          <button @click="episodeAction = null" aria-label="关闭剧集操作" class="btn-soft h-11 w-11 shrink-0 rounded-full text-xl">✕</button>
         </div>
-        <p v-if="!available(episodeAction)" class="rounded-lg bg-gray-700 p-3 text-center text-gray-300">暂无已播信息，可手动搜索资源</p>
+        <p v-if="!available(episodeAction)" class="mb-3 rounded-xl bg-gray-800 p-3 text-center text-gray-100">暂无已播信息，可手动搜索资源</p>
         <div class="space-y-3">
-          <button v-if="available(episodeAction)" @click="downloadSelectedEpisode" class="min-h-[48px] w-full rounded-lg bg-pink-600 px-4 font-bold text-white">{{ detailData?.downloaded_eps?.includes(episodeAction.sort) ? (isWebMode() ? '已下载到家中电脑' : '播放本地视频') : '下载／选择资源' }}</button>
-          <button v-if="!isWebMode() && downloaded(episodeAction)" @click="restartSelectedEpisode" class="min-h-[48px] w-full rounded-lg bg-gray-700 px-4 text-white">从头播放</button>
-          <button v-if="!isWebMode()" @click="handleEpisodeDelete(episodeAction); episodeAction = null" class="min-h-[48px] w-full rounded-lg bg-gray-700 px-4 text-red-300">删除本地视频与磁力</button>
-          <button @click="searchSelectedEpisode" class="min-h-[48px] w-full rounded-lg bg-gray-700 px-4 text-white">手动搜索资源</button>
-          <button @click="markSelectedEpisode" class="min-h-[48px] w-full rounded-lg bg-gray-700 px-4 font-bold text-white">{{ detailData?.watched_eps?.includes(episodeAction.sort) ? '取消已观看' : '标记已观看' }}</button>
+          <button v-if="available(episodeAction)" @click="downloadSelectedEpisode" class="btn-primary min-h-[48px] w-full px-4">{{ detailData?.downloaded_eps?.includes(episodeAction.sort) ? (isWebMode() ? '已下载到家中电脑' : '播放本地视频') : '下载／选择资源' }}</button>
+          <button v-if="!isWebMode() && downloaded(episodeAction)" @click="restartSelectedEpisode" class="btn-soft min-h-[48px] w-full px-4 text-gray-100">从头播放</button>
+          <button v-if="!isWebMode()" @click="handleEpisodeDelete(episodeAction); episodeAction = null" class="btn-soft min-h-[48px] w-full px-4 text-red-300 enabled:hover:border-red-400/60 enabled:hover:bg-red-500/10 enabled:hover:text-red-500">删除本地视频与磁力</button>
+          <button @click="searchSelectedEpisode" class="btn-outline min-h-[48px] w-full px-4">手动搜索资源</button>
+          <button @click="markSelectedEpisode" class="btn-soft min-h-[48px] w-full px-4 text-gray-100">{{ detailData?.watched_eps?.includes(episodeAction.sort) ? '取消已观看' : '标记已观看' }}</button>
         </div>
       </div>
     </div>
@@ -262,7 +265,11 @@ const formatAirTime = (timestamp) => new Date(timestamp * 1000).toLocaleString('
 const localFollows = ref([]); // 本地追番列表
 const loading = ref(true);
 const error = ref('');
-const activeDayId = ref(new Date().getDay() || 7); // 默认为今天 (周日=0 -> 7)
+const todayId = computed(() => {
+  const d = new Date().getDay();
+  return d === 0 ? 7 : d;
+});
+const activeDayId = ref(todayId.value);
 const weekdayNav = ref(null);
 
 const scrollToActiveDay = async () => {

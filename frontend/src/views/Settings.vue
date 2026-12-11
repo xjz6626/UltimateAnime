@@ -1,11 +1,11 @@
 <template>
-  <div class="p-6 text-white">
-    <h1 class="text-2xl font-bold mb-6">⚙️ 系统设置</h1>
-    <p v-if="loadError" role="alert" class="mb-4 text-red-300">{{ loadError }} <button @click="loadConfig" class="underline">重试</button></p>
+  <div class="p-6 text-gray-50">
+    <h1 class="page-title mb-6">⚙️ <span class="text-anime-gradient">系统设置</span></h1>
+    <p v-if="loadError" role="alert" class="mb-4 text-red-500">{{ loadError }} <button @click="loadConfig" class="btn-soft ml-2 min-h-[44px] px-3 py-1 text-sm">重试</button></p>
     
     <div class="space-y-6 max-w-2xl">
       <!-- PikPak 设置 -->
-      <div class="bg-gray-800 p-6 rounded-lg shadow-lg">
+      <div class="ua-card p-6">
         <h2 class="text-lg font-semibold mb-4 text-pink-500 flex items-center">
           <span class="mr-2">☁️</span> PikPak 账号
         </h2>
@@ -13,14 +13,14 @@
           <div>
             <label class="block text-sm text-gray-400 mb-2">账号列表</label>
             <div v-for="(user, index) in config.global_settings.pikpak_users" :key="index" class="flex gap-2 mb-2 items-center">
-              <input v-model="config.global_settings.pikpak_users[index]" type="text" class="flex-1 bg-gray-900 border border-gray-700 rounded p-2.5 text-white focus:border-pink-500 focus:outline-none transition-colors" placeholder="输入账号 (邮箱/手机)">
+              <input v-model="config.global_settings.pikpak_users[index]" type="text" class="ua-input flex-1 p-2.5" placeholder="输入账号 (邮箱/手机)">
               
               <!-- 封禁状态控制 -->
               <button 
                 v-if="user"
                 @click="toggleBlockStatus(user)" 
-                class="px-3 py-2.5 rounded transition text-sm font-bold whitespace-nowrap"
-                :class="isBlocked(user) ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-green-900/30 text-green-400 hover:bg-green-900/50'"
+                class="rounded-xl border px-3 py-2.5 text-sm font-bold whitespace-nowrap transition"
+                :class="isBlocked(user) ? 'border-red-600 bg-red-600 text-white hover:bg-red-700' : 'chip-green hover:brightness-110'"
                 :title="blockedAccounts[user] === '已停用' ? '点击启用；额度状态仍单独保留' : '点击停用，已有传输可继续'"
               >
                 {{ blockedAccounts[user] || '可用' }}
@@ -31,23 +31,23 @@
                 v-if="user"
                 @click="clearStorageForUser(user)" 
                 :disabled="clearingAccounts[user]"
-                class="px-3 py-2.5 rounded transition text-sm font-bold whitespace-nowrap bg-orange-900/30 text-orange-400 hover:bg-orange-900/50 disabled:bg-gray-600 disabled:text-gray-400"
+                class="chip-amber rounded-xl border px-3 py-2.5 text-sm font-bold whitespace-nowrap transition hover:brightness-110 disabled:opacity-50"
                 title="清空该账号的云盘空间"
               >
-                <span v-if="clearingAccounts[user]" class="animate-spin">⏳</span>
+                <span v-if="clearingAccounts[user]" class="sakura-spinner sakura-spinner-sm" aria-hidden="true"></span>
                 <span v-else>🗑️ 清空</span>
               </button>
 
-              <button @click="removeUser(index)" class="px-3 bg-red-900/50 text-red-400 rounded hover:bg-red-900 hover:text-white transition h-[42px]">🗑️</button>
+              <button @click="removeUser(index)" class="chip-red h-[42px] rounded-xl border px-3 transition hover:brightness-110">🗑️</button>
             </div>
-            <button @click="addUser" class="text-sm text-pink-400 hover:text-pink-300 flex items-center mt-2">
+            <button @click="addUser" class="btn-outline mt-2 min-h-[44px] px-3 text-sm">
               <span class="mr-1">+</span> 添加账号
             </button>
           </div>
           
-          <div class="pt-2 border-t border-gray-700">
+          <div class="pt-2 border-t border-pink-400/20">
             <label class="block text-sm text-gray-400 mb-1">统一密码 <span class="text-xs text-gray-500">(所有账号共用)</span></label>
-            <input v-model="config.global_settings.pikpak_password" type="password" class="w-full bg-gray-900 border border-gray-700 rounded p-2.5 text-white focus:border-pink-500 focus:outline-none transition-colors" placeholder="输入密码">
+            <input v-model="config.global_settings.pikpak_password" type="password" class="ua-input w-full p-2.5" placeholder="输入密码">
           </div>
 
           <p class="text-sm text-gray-400 pt-2">PikPak 会在开始下载时登录。空间不足时会永久清空当前账号云盘并重试；次数也耗尽时才切换账号。</p>
@@ -57,7 +57,7 @@
       </div>
 
       <!-- 磁力选择方式 -->
-      <div class="bg-gray-800 p-6 rounded-lg shadow-lg">
+      <div class="ua-card p-6">
         <h2 class="text-lg font-semibold mb-4 text-pink-500">🧲 磁力选择</h2>
         <label class="flex items-center justify-between gap-4 cursor-pointer">
           <span>
@@ -69,7 +69,7 @@
         <p class="text-xs text-gray-400 mt-3">已保存的磁力链接会优先复用。自动搜索失败时会打开手选窗口。</p>
       </div>
 
-      <div class="bg-gray-800 p-6 rounded-lg shadow-lg">
+      <div class="ua-card p-6">
         <h2 class="text-lg font-semibold mb-4 text-pink-500">💬 B 站弹幕</h2>
         <label class="flex items-center justify-between gap-4 cursor-pointer">
           <span>
@@ -86,13 +86,13 @@
         <details class="mt-4">
           <summary class="cursor-pointer text-sm text-gray-400">手动填写 Cookie（高级）</summary>
           <label class="block text-sm text-gray-400 mb-1">B 站 Cookie <span class="text-xs text-gray-500">(可选)</span></label>
-          <input v-model="config.danmaku.bilibili_cookie" type="password" autocomplete="off" class="w-full bg-gray-900 border border-gray-700 rounded p-2.5 text-white focus:border-pink-500 focus:outline-none transition-colors" placeholder="匿名搜索受限时，可填写已登录 B 站的 Cookie">
+          <input v-model="config.danmaku.bilibili_cookie" type="password" autocomplete="off" class="ua-input w-full p-2.5" placeholder="匿名搜索受限时，可填写已登录 B 站的 Cookie">
         </details>
         <p class="text-xs text-gray-400 mt-3">找不到对应番剧、集数或请求失败时会跳过弹幕，视频继续下载。弹幕来自当前弹幕池，不保证包含全部历史弹幕。</p>
       </div>
 
       <!-- 播放器设置 -->
-      <div class="bg-gray-800 p-6 rounded-lg shadow-lg">
+      <div class="ua-card p-6">
         <h2 class="text-lg font-semibold mb-4 text-blue-500 flex items-center">
           <span class="mr-2">🎬</span> 播放器设置 (MPV)
         </h2>
@@ -100,13 +100,13 @@
            <div>
             <label class="block text-sm text-gray-400 mb-1">自定义 MPV 路径 <span class="text-xs text-gray-500">(留空使用内置或系统 MPV)</span></label>
             <div class="flex gap-2">
-                <input v-model="config.player.mpv_path" type="text" class="flex-1 bg-gray-900 border border-gray-700 rounded p-2.5 text-white focus:border-pink-500 focus:outline-none transition-colors" placeholder="例如: C:\Program Files\MPV\mpv.exe">
+                <input v-model="config.player.mpv_path" type="text" class="ua-input flex-1 p-2.5" placeholder="例如: C:\Program Files\MPV\mpv.exe">
                 <!-- 暂时不做文件选择器，让用户手动填 -->
             </div>
           </div>
            <div>
             <label class="block text-sm text-gray-400 mb-1">启动参数 <span class="text-xs text-gray-500">(可选)</span></label>
-            <input v-model="config.player.mpv_args" type="text" class="w-full bg-gray-900 border border-gray-700 rounded p-2.5 text-white focus:border-pink-500 focus:outline-none transition-colors" placeholder="例如: --fullscreen --volume=50">
+            <input v-model="config.player.mpv_args" type="text" class="ua-input w-full p-2.5" placeholder="例如: --fullscreen --volume=50">
             <p class="mt-2 text-xs text-gray-400">本地播放自动保存进度，下次从上次位置继续。窗口、IPC、起播位置与初始暂停参数由应用管理。</p>
           </div>
           <label class="flex items-start gap-3">
@@ -117,7 +117,7 @@
       </div>
 
       <!-- 其他设置 -->
-      <div class="bg-gray-800 p-6 rounded-lg shadow-lg">
+      <div class="ua-card p-6">
         <h2 class="text-lg font-semibold mb-4 text-gray-400 flex items-center">
           <span class="mr-2">🛠️</span> 高级设置
         </h2>
@@ -125,33 +125,33 @@
            <div>
             <p class="text-xs text-gray-400">保存后统一用于后续 Bangumi、资源搜索、PikPak 和弹幕请求；正在运行的任务继续使用原连接。</p>
             <label class="block text-sm text-gray-400 mb-1">HTTP 代理 <span class="text-xs text-gray-500">(例如 http://127.0.0.1:7890)</span></label>
-            <input v-model="config.global_settings.proxy" type="text" class="w-full bg-gray-900 border border-gray-700 rounded p-2.5 text-white focus:border-pink-500 focus:outline-none transition-colors" placeholder="留空则不使用代理">
+            <input v-model="config.global_settings.proxy" type="text" class="ua-input w-full p-2.5" placeholder="留空则不使用代理">
           </div>
            <div>
             <label class="block text-sm text-gray-400 mb-1">下载目录</label>
             <p class="mb-2 text-xs text-gray-400">留空使用 Downloads；相对路径基于应用数据目录。仅影响新任务，已有文件不会迁移。</p>
-            <input v-model="config.local_storage.anime_dir" type="text" class="w-full bg-gray-900 border border-gray-700 rounded p-2.5 text-white focus:border-pink-500 focus:outline-none transition-colors">
+            <input v-model="config.local_storage.anime_dir" type="text" class="ua-input w-full p-2.5">
           </div>
           <div class="space-y-2">
-            <button @click="cleanPastSeasons" :disabled="cleaning" class="rounded border border-red-800 px-3 py-2 text-sm text-red-300 disabled:opacity-50">{{ cleaning ? '正在检查片库…' : '清理往季本地视频' }}</button>
+            <button @click="cleanPastSeasons" :disabled="cleaning" class="chip-red min-h-[44px] rounded-xl border px-3 py-2 text-sm font-bold transition hover:brightness-110 disabled:opacity-50">{{ cleaning ? '正在检查片库…' : '清理往季本地视频' }}</button>
             <p class="text-xs text-gray-400">按番剧首播日期筛选，含跨季续播和已取消追番的作品。确认后删除视频及配套弹幕，保留观看记录和磁力链接。</p>
             <p v-if="cleanupMessage" role="status" class="whitespace-pre-line break-words text-sm text-gray-300">{{ cleanupMessage }}</p>
           </div>
       </div>
       </div>
 
-      <div class="bg-gray-800 p-6 rounded-lg shadow-lg">
+      <div class="ua-card p-6">
         <h2 class="text-lg font-semibold mb-3 text-blue-400">🌐 远端网页</h2>
         <p class="text-sm text-gray-300 mb-3">桌面应用运行时，可在本机打开 <a href="http://127.0.0.1:54322" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">http://127.0.0.1:54322</a>。</p>
         <p class="text-sm text-gray-300 mb-2">要通过 Tailscale 从其他电脑访问，请先连接 Tailscale，并在家中电脑运行：</p>
-        <code class="block bg-gray-950 border border-gray-700 rounded px-3 py-2 text-sm text-pink-300 select-all">tailscale ip -4</code>
+        <code class="block rounded-xl border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-[rgb(var(--accent-text))] select-all">tailscale ip -4</code>
         <p class="text-xs text-gray-400 mt-3">在另一台已登录同一 tailnet 的电脑上打开 http://显示的 IP:54322。家中电脑和本应用需要保持运行。</p>
       </div>
 
       <!-- 保存按钮 -->
       <div class="flex justify-end pt-4">
-        <button @click="saveConfig" :disabled="saving || !!loadError" class="bg-pink-600 hover:bg-pink-700 disabled:bg-gray-600 text-white px-6 py-3 rounded-lg font-bold shadow-lg transition-all transform hover:scale-105 flex items-center">
-          <span v-if="saving" class="animate-spin mr-2">⏳</span>
+        <button @click="saveConfig" :disabled="saving || !!loadError" class="btn-primary px-6 py-3">
+          <span v-if="saving" class="sakura-spinner sakura-spinner-sm mr-2" aria-hidden="true"></span>
           {{ saving ? '保存中...' : '💾 保存配置' }}
         </button>
       </div>
@@ -160,7 +160,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import { GetAppConfig, SaveAppConfig, GetBlockedAccounts, SetAccountBlockStatus, ClearPikPakStorage, CleanPastSeasonVideos } from '../api';
 import BilibiliLogin from '../components/BilibiliLogin.vue';
 
@@ -286,7 +286,7 @@ const clearStorageForUser = async (username) => {
     alert("操作失败: " + err);
   } finally {
     // 延迟 2 秒再恢复按钮，防止误点
-    setTimeout(() => {
+    later(() => {
       clearingAccounts.value[username] = false;
     }, 2000);
   }
@@ -325,16 +325,33 @@ const clearStorage = async () => {
     alert("操作失败: " + err);
   } finally {
     // 延迟 2 秒再恢复按钮，防止误点
-    setTimeout(() => {
+    later(() => {
       clearing.value = false;
     }, 2000);
   }
 };
 
 
+// 组件内延时任务统一登记，卸载时全部清理，避免卸载后写入状态
+const pendingTimers = new Set();
+let unmounted = false;
+function later(fn, ms) {
+  if (unmounted) return;
+  const id = setTimeout(() => {
+    pendingTimers.delete(id);
+    if (!unmounted) fn();
+  }, ms);
+  pendingTimers.add(id);
+}
+
 onMounted(() => {
   loadConfig();
   loadBlockedAccounts();
+});
+onUnmounted(() => {
+  unmounted = true;
+  pendingTimers.forEach(id => clearTimeout(id));
+  pendingTimers.clear();
 });
 </script>
 

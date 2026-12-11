@@ -1,34 +1,34 @@
 <template>
   <div v-if="picker" role="dialog" aria-modal="true" aria-label="选择 B 站弹幕来源" class="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click.self="close">
-    <div class="flex h-[100dvh] w-full flex-col overflow-hidden bg-gray-900 text-white shadow-2xl sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-xl sm:border sm:border-gray-700">
-      <div class="shrink-0 space-y-3 border-b border-gray-700 p-4 sm:p-6">
+    <div class="ua-panel flex h-[100dvh] w-full flex-col overflow-hidden text-gray-50 sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-3xl sm:border">
+      <div class="shrink-0 space-y-3 border-b border-pink-400/20 p-4 sm:p-6">
         <div class="flex items-center justify-between gap-3">
           <h2 class="text-lg font-bold">选择 B 站弹幕 · 第 {{ episode }} 集</h2>
-          <button :disabled="saving" @click="close" aria-label="关闭弹幕选择" class="h-11 w-11 text-2xl text-gray-400 disabled:opacity-40">×</button>
+          <button :disabled="saving" @click="close" aria-label="关闭弹幕选择" class="h-11 w-11 rounded-full text-2xl text-gray-400 transition hover:text-pink-400 disabled:opacity-40">×</button>
         </div>
         <label v-if="picker.configure" class="flex items-center gap-3 text-sm text-gray-300">要设置的集数
-          <select v-model.number="episode" @change="initialize" :disabled="saving" class="rounded border border-gray-600 bg-gray-800 p-2">
+          <select v-model.number="episode" @change="initialize" :disabled="saving" class="ua-input p-2">
             <option v-for="ep in picker.episodes" :key="ep.sort" :value="ep.sort">第 {{ ep.sort }} 集 {{ ep.name_cn || ep.name }}</option>
           </select>
         </label>
         <p class="text-sm text-gray-400">搜索 B 站普通视频，再选择提供弹幕的分 P。</p>
         <div class="flex gap-2">
-          <input v-model="keyword" @keyup.enter="search(1)" :disabled="saving" placeholder="视频关键词、BV 号或普通视频链接" class="min-w-0 flex-1 rounded border border-gray-700 bg-gray-800 px-3 py-2 text-base focus:border-pink-500 focus:outline-none">
-          <button @click="search(1)" :disabled="saving" class="min-h-[44px] rounded bg-pink-600 px-4">搜索</button>
+          <input v-model="keyword" @keyup.enter="search(1)" :disabled="saving" placeholder="视频关键词、BV 号或普通视频链接" class="ua-input min-w-0 flex-1 px-3 py-2 text-base">
+          <button @click="search(1)" :disabled="saving" class="btn-primary min-h-[44px] px-4">搜索</button>
         </div>
         <div v-if="names.length" class="flex flex-wrap gap-2 text-xs text-gray-400">
-          <button v-for="name in names" :key="name" @click="keyword = name; search(1)" :disabled="saving" class="rounded bg-gray-800 px-2 py-1">{{ name }}</button>
+          <button v-for="name in names" :key="name" @click="keyword = name; search(1)" :disabled="saving" class="chip chip-violet cursor-pointer transition hover:brightness-110">{{ name }}</button>
         </div>
       </div>
       <div class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 sm:p-6">
         <p v-if="error" role="alert" class="text-sm text-red-400">{{ error }}</p>
-        <p v-if="loading" role="status" class="text-sm text-gray-400">正在加载 B 站信息…</p>
-        <div v-if="details" class="rounded-lg border border-pink-500/50 bg-gray-800 p-4">
-          <button @click="details = null" :disabled="saving || loading" class="mb-3 text-sm text-pink-300">← 返回搜索结果</button>
+        <p v-if="loading" role="status" class="flex items-center justify-center gap-2 text-sm text-gray-400"><span class="sakura-spinner sakura-spinner-sm" aria-hidden="true"></span>正在加载 B 站信息…</p>
+        <div v-if="details" class="ua-card border-pink-500/50 p-4">
+          <button @click="details = null" :disabled="saving || loading" class="btn-outline mb-3 min-h-[44px] px-3 text-sm">← 返回搜索结果</button>
           <h3 class="mb-2 font-bold">{{ details.title }}</h3>
           <p v-if="details.danmaku_count != null" class="mb-2 text-xs text-gray-400">全视频 {{ details.danmaku_count }} 条弹幕</p>
           <label class="block text-sm text-gray-300">确认 B 站集数／分 P
-            <select v-model.number="cid" :disabled="saving || loading" class="mt-2 w-full rounded border border-gray-600 bg-gray-900 p-3">
+            <select v-model.number="cid" :disabled="saving || loading" class="ua-input mt-2 w-full p-3">
               <option :value="0" disabled>请选择对应集数或分 P</option>
               <option v-for="part in details.parts" :key="part.cid" :value="part.cid">{{ part.title }}</option>
             </select>
@@ -36,23 +36,23 @@
           <p class="mt-2 text-xs text-gray-400">请核对标题和集数；不同剪辑版本的弹幕时间可能有偏移。</p>
         </div>
         <template v-else>
-          <p v-if="!loading && !candidates.length && !error" class="py-8 text-center text-gray-400">暂无结果，可换关键词或直接粘贴 B 站链接。</p>
-          <button v-for="item in candidates" :key="item.kind + item.id" @click="loadParts(item)" :disabled="saving" class="block w-full rounded-lg border border-gray-700 bg-gray-800 p-4 text-left hover:border-pink-500">
+          <p v-if="!loading && !candidates.length && !error" class="empty-state"><span class="mascot mascot-sm block" aria-hidden="true"></span>暂无结果，可换关键词或直接粘贴 B 站链接。</p>
+          <button v-for="item in candidates" :key="item.kind + item.id" @click="loadParts(item)" :disabled="saving" class="ua-card ua-card-hover block w-full p-4 text-left">
             <h3 class="font-medium">{{ item.title }}</h3>
             <p class="mt-1 text-xs text-gray-400">普通视频 · {{ item.id }} <span v-if="item.danmaku_count != null">· 全视频 {{ item.danmaku_count }} 条弹幕</span> <span v-if="item.author">· {{ item.author }}</span><span v-if="item.episode_count"> · {{ item.episode_count }} 集／P</span></p>
             <p v-if="item.description" class="mt-2 max-h-12 overflow-hidden text-xs text-gray-400">{{ item.description }}</p>
           </button>
           <div class="flex items-center justify-center gap-4 pt-2 text-sm">
-            <button @click="search(page - 1)" :disabled="page <= 1 || loading || saving" class="rounded bg-gray-800 px-3 py-2 disabled:opacity-30">上一页</button>
+            <button @click="search(page - 1)" :disabled="page <= 1 || loading || saving" class="btn-soft min-h-[44px] px-3 py-2">上一页</button>
             <span>第 {{ page }} 页</span>
-            <button @click="search(page + 1)" :disabled="page >= 50 || !candidates.length || loading || saving" class="rounded bg-gray-800 px-3 py-2 disabled:opacity-30">下一页</button>
+            <button @click="search(page + 1)" :disabled="page >= 50 || !candidates.length || loading || saving" class="btn-soft min-h-[44px] px-3 py-2">下一页</button>
           </div>
         </template>
       </div>
-      <div class="flex shrink-0 flex-wrap justify-end gap-2 border-t border-gray-700 p-4">
-        <button @click="save({ kind: 'skip' })" :disabled="saving" class="min-h-[44px] rounded bg-gray-800 px-4 text-sm">{{ picker.configure ? '该集不使用弹幕' : '仅下载视频' }}</button>
-        <button @click="save({ kind: 'auto' })" :disabled="saving" class="min-h-[44px] rounded bg-gray-700 px-4 text-sm">自动匹配</button>
-        <button @click="saveSelected" :disabled="!details || !cid || loading || saving" class="min-h-[44px] rounded bg-pink-600 px-4 font-bold disabled:bg-gray-700 disabled:text-gray-500">{{ saving ? '保存中…' : picker.configure ? '保存并更新弹幕' : '确认弹幕并下载' }}</button>
+      <div class="flex shrink-0 flex-wrap justify-end gap-2 border-t border-pink-400/20 p-4">
+        <button @click="save({ kind: 'skip' })" :disabled="saving" class="btn-soft min-h-[44px] px-4 text-sm">{{ picker.configure ? '该集不使用弹幕' : '仅下载视频' }}</button>
+        <button @click="save({ kind: 'auto' })" :disabled="saving" class="btn-outline min-h-[44px] px-4 text-sm">自动匹配</button>
+        <button @click="saveSelected" :disabled="!details || !cid || loading || saving" class="btn-primary min-h-[44px] px-4">{{ saving ? '保存中…' : picker.configure ? '保存并更新弹幕' : '确认弹幕并下载' }}</button>
       </div>
     </div>
   </div>

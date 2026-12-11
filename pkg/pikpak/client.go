@@ -872,9 +872,20 @@ func (d *PikPakClient) OfflineDownload(magnetOrUrl string, parentID string, file
 	}
 
 	return &resp.Task, nil
-} // OfflineList 获取离线任务列表
+}
+
+// OfflineList 获取离线任务列表
 // includeDone: false=只看进行中/出错, true=包含已完成
 func (d *PikPakClient) OfflineList(includeDone bool) ([]OfflineTask, error) {
+	return d.OfflineListContext(context.Background(), includeDone)
+}
+
+// OfflineListContext 与 OfflineList 相同，但支持通过 ctx 取消分页请求。
+// ctx 为 nil 时按 context.Background() 处理。
+func (d *PikPakClient) OfflineListContext(ctx context.Context, includeDone bool) ([]OfflineTask, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var allTasks []OfflineTask
 	pageToken := ""
 
@@ -889,6 +900,9 @@ func (d *PikPakClient) OfflineList(includeDone bool) ([]OfflineTask, error) {
 	filtersStr := fmt.Sprintf(`{"phase":{"in":"%s"}}`, strings.Join(phases, ","))
 
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		query := map[string]string{
 			"type":           "offline",
 			"thumbnail_size": "SIZE_SMALL",
@@ -902,6 +916,7 @@ func (d *PikPakClient) OfflineList(includeDone bool) ([]OfflineTask, error) {
 
 		var resp OfflineListResp
 		_, err := d.request("https://api-drive.mypikpak.com/drive/v1/tasks", http.MethodGet, func(req *resty.Request) {
+			req.SetContext(ctx)
 			req.SetQueryParams(query)
 		}, &resp)
 

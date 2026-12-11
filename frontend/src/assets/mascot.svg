@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 140">
+  <defs>
+    <linearGradient id="f" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ffe4f1"/>
+    </linearGradient>
+  </defs>
+  <!-- 耳朵 -->
+  <path d="M30 66 L36 14 L72 42 Z" fill="url(#f)" stroke="#f4509c" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M130 66 L124 14 L88 42 Z" fill="url(#f)" stroke="#f4509c" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M40 52 L43 28 L60 42 Z" fill="#ff9fcd"/>
+  <path d="M120 52 L117 28 L100 42 Z" fill="#ff9fcd"/>
+  <!-- 脸 -->
+  <ellipse cx="80" cy="82" rx="58" ry="47" fill="url(#f)" stroke="#f4509c" stroke-width="4"/>
+  <!-- 眯眯眼 ^ ^ -->
+  <path d="M50 80 q9 -11 18 0" fill="none" stroke="#40366a" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M92 80 q9 -11 18 0" fill="none" stroke="#40366a" stroke-width="4.5" stroke-linecap="round"/>
+  <!-- 腮红 -->
+  <ellipse cx="46" cy="96" rx="10" ry="6" fill="#ff77b7" opacity=".45"/>
+  <ellipse cx="114" cy="96" rx="10" ry="6" fill="#ff77b7" opacity=".45"/>
+  <!-- ω 嘴 -->
+  <path d="M70 96 q5 7 10 0 q5 7 10 0" fill="none" stroke="#40366a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 发饰樱花 -->
+  <g transform="translate(112 46) scale(.28)" fill="#ff77b7" stroke="#f4509c" stroke-width="3">
+    <circle cx="0" cy="-22" r="16"/><circle cx="21" cy="-7" r="16"/><circle cx="13" cy="18" r="16"/><circle cx="-13" cy="18" r="16"/><circle cx="-21" cy="-7" r="16"/>
+    <circle r="9" fill="#ffd166" stroke="none"/>
+  </g>
+  <!-- 星芒 -->
+  <path d="M146 18 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z" fill="#fde68a"/>
+  <path d="M14 100 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="#c4b5fd"/>
+</svg>
