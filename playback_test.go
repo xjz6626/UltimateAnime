@@ -132,6 +132,42 @@ func TestContinueWatchingPreservesArchivedHistoryAndHide(t *testing.T) {
 	}
 }
 
+func TestContinueWatchingReturnsAtMostThreeMostRecent(t *testing.T) {
+	a := libraryApp(t)
+	var list []FollowedItem
+	for _, id := range []int{3, 1, 5, 2, 4} {
+		list = append(list, FollowedItem{
+			SubjectID: id,
+			Playback: map[string]PlaybackProgress{
+				"1": {Position: 30, Duration: 100, UpdatedAt: time.Unix(int64(id), 0)},
+			},
+		})
+	}
+	if result := a.saveFollowedList(list); result != "Success" {
+		t.Fatal(result)
+	}
+
+	check := func(want []int) {
+		t.Helper()
+		items, err := a.GetContinueWatching()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int
+		for _, item := range items {
+			got = append(got, item.SubjectID)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("subject IDs = %v, want %v", got, want)
+		}
+	}
+	check([]int{5, 4, 3})
+	if result := a.HideContinueWatching(4, 1); result != "Success" {
+		t.Fatal(result)
+	}
+	check([]int{5, 3, 2})
+}
+
 func TestMPVStreamCompletionRequiresEOFAndCoverage(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason string

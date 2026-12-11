@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const maxContinueWatchingItems = 3
+
 type ViewedRange struct {
 	Start float64 `json:"start"`
 	End   float64 `json:"end"`
@@ -165,6 +167,9 @@ func (a *App) GetContinueWatching() ([]ContinueWatchingItem, error) {
 		}
 	}
 	slices.SortFunc(result, func(a, b ContinueWatchingItem) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+	if len(result) > maxContinueWatchingItems {
+		result = result[:maxContinueWatchingItems]
+	}
 	return result, nil
 }
 
