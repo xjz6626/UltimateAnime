@@ -71,3 +71,14 @@ test('future badges persisted by older versions are withdrawn until airing', () 
  const records = rememberUpdates({ 1:{ latest } },{},time(16,9));
  assert.equal(hasUnreadUpdate(records[1]),false);
 });
+
+test('unchanged reminder ticks retain identity and become dirty only at the broadcast time', () => {
+ const airings = { 1: { next_episode: 3, next_airing_at: time(18) / 1000 } };
+ const records = rememberUpdates({}, airings, time(17));
+ assert.equal(rememberUpdates(records, airings, time(17, 13)), records);
+ assert.equal(rememberUpdates(records, airings, time(17, 14)), records);
+ const broadcast = rememberUpdates(records, airings, time(18));
+ assert.notEqual(broadcast, records); assert.equal(hasUnreadUpdate(broadcast[1]), true);
+ assert.equal(rememberUpdates(broadcast, airings, time(18, 13)), broadcast);
+ assert.equal(rememberUpdates(records, { ...airings, 2: { next_episode: 1, next_airing_at: time(20) / 1000 } }, time(17))[1], records[1]);
+});

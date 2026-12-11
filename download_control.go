@@ -8,9 +8,10 @@ import (
 )
 
 type downloadRun struct {
-	cancel context.CancelFunc
-	done   chan struct{}
-	stop   string // protected by downloadMu
+	releaseAccount func() // Reserved before queuing a resumed cloud task.
+	cancel         context.CancelFunc
+	done           chan struct{}
+	stop           string // protected by downloadMu
 }
 
 func (a *App) PauseDownload(id string) string  { return a.stopDownload(id, "paused") }
@@ -92,8 +93,7 @@ func (a *App) finishDownloadRun(id string, run *downloadRun) {
 	}
 	if err := a.saveDownloadLocked(task); err != nil {
 		task.Error = "保存停止状态失败: " + err.Error()
-		a.downloads[id] = task
-		a.emit("download-task", task)
+		a.publishDownloadFallbackLocked(task)
 		a.Log("ERROR", task.Error)
 	}
 }

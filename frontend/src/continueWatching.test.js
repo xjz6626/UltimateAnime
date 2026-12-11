@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRenderer } from 'vue';
+import { createRenderer, watch } from 'vue';
 import { useContinueWatching } from './composables/useContinueWatching.js';
 
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
@@ -57,4 +57,35 @@ test('hide failure retains the card; successful hide refreshes without deleting 
     fail = false; await state.hide(item(1));
     assert.equal(state.items.value.length, 0); assert.equal(state.error.value, '');
   } finally { dispose(); }
+});
+
+test('overlapping refresh bursts coalesce into one active request and one trailing refresh', async () => {
+  const first = deferred(), second = deferred(), third = deferred(); let calls = 0;
+  const { state, events, dispose } = setup({ GetContinueWatching: () => [first, second, third][calls++].promise });
+  try {
+    for (let i = 0; i < 20; i++) events.get('playback-progress')();
+    const waiting = state.refresh(); assert.equal(calls, 1);
+    first.resolve([item(1)]); await tick(); assert.equal(calls, 2); assert.deepEqual(state.items.value, []);
+    for (let i = 0; i < 20; i++) events.get('connection-restored')();
+    second.resolve([item(2)]); await tick(); assert.equal(calls, 3);
+    third.resolve([item(3)]); await waiting;
+    assert.deepEqual(state.items.value, [item(3)]);
+  } finally { dispose(); }
+});
+
+test('unmounting drops a coalesced trailing refresh', async () => {
+  const first = deferred(); let calls = 0;
+  const { state, dispose } = setup({ GetContinueWatching: () => { calls++; return first.promise; } });
+  const waiting = state.refresh(); dispose(); first.resolve([item(1)]); await waiting;
+  assert.equal(calls, 1); assert.deepEqual(state.items.value, []);
+});
+
+test('a refresh triggered by rendering the latest items is not lost during request settlement', async () => {
+  const first = deferred(); let calls = 0;
+  const { state, dispose } = setup({ GetContinueWatching: () => calls++ ? Promise.resolve([item(2)]) : first.promise });
+  const stop = watch(state.items, items => { if (items[0]?.subject_id === 1) state.refresh(); });
+  try {
+    first.resolve([item(1)]); await tick();
+    assert.equal(calls, 2); assert.deepEqual(state.items.value, [item(2)]);
+  } finally { stop(); dispose(); }
 });

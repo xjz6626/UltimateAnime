@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"UltimateAnime/pkg/bilibili"
+	"UltimateAnime/pkg/storage"
 )
 
 type DanmakuChoice struct {
@@ -131,7 +132,7 @@ func (a *App) SaveEpisodeDanmakuSource(subjectID int, episode float64, choice Da
 	defer a.danmakuMu.Unlock()
 	var previous DanmakuChoice
 	_, _ = a.loadJSONCache(path, &previous)
-	if err := a.saveJSONCache(path, choice); err != nil {
+	if err := storage.WriteJSON(path, choice); err != nil {
 		return "Error: 保存弹幕来源失败"
 	}
 	if localFile != "" && !filepath.IsAbs(localFile) {

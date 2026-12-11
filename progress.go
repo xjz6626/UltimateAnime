@@ -88,21 +88,29 @@ func progressCacheFresh(cache episodeProgressCache, now time.Time) bool {
 
 func (a *App) subjectEpisodeProgress(subjectID int, now time.Time) episodeAiringProgress {
 	a.progressMu.Lock()
-	defer a.progressMu.Unlock()
 	path := filepath.Join(a.getCacheDir(), fmt.Sprintf("episode_progress_%d.json", subjectID))
 	var cache episodeProgressCache
 	_, _ = a.loadJSONCache(path, &cache)
 	if progressCacheFresh(cache, now) {
+		a.progressMu.Unlock()
 		return cache.Progress
 	}
 	fallback := cache.Progress
 	fallback.Available = false
-	if a.configMgr == nil || (!cache.AttemptAt.IsZero() && now.Sub(cache.AttemptAt) < airingRetryDelay) {
+	if a.configMgr == nil || a.progressRefreshing[subjectID] || (!cache.AttemptAt.IsZero() && now.Sub(cache.AttemptAt) < airingRetryDelay) {
+		a.progressMu.Unlock()
 		return fallback
 	}
+	if a.progressRefreshing == nil {
+		a.progressRefreshing = map[int]bool{}
+	}
+	a.progressRefreshing[subjectID] = true
+	a.progressMu.Unlock()
+	defer func() { a.progressMu.Lock(); delete(a.progressRefreshing, subjectID); a.progressMu.Unlock() }()
 	cache.AttemptAt = now
 	source := newAiringSource(a.configMgr.Snapshot().GlobalSettings.Proxy)
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer source.client.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(a.taskContext(), 12*time.Second)
 	defer cancel()
 	mappings, err := a.cachedAiringMappings(ctx, source, []FollowedItem{{SubjectID: subjectID}}, now)
 	if err == nil && mappings[subjectID] > 0 {

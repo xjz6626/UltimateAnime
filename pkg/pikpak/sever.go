@@ -1,10 +1,15 @@
 package pikpak
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
-	"net/url"
+	"time"
+
+	"UltimateAnime/pkg/netutil"
 )
 
 // RegisterStreamHandler 把 /stream 流式代理注册到指定 mux 上
@@ -21,25 +26,68 @@ func (d *PikPakClient) ServeStream(w http.ResponseWriter, r *http.Request) {
 // StartServer 保留旧接口以兼容（独立启动，自带 mux）
 // 注意：如果 imgproxy 已经在用 54321 端口，调用此函数会失败
 // 推荐用 RegisterStreamHandler 把 handler 挂到 imgproxy 的 mux 上
-var serverStarted bool
-
 func (d *PikPakClient) StartServer(port string) {
-	if serverStarted {
-		fmt.Println("⚠️ 代理服务已启动，跳过初始化")
+	d.streamMu.Lock()
+	defer d.streamMu.Unlock()
+	if d.streamServer != nil {
 		return
 	}
-
+	listener, err := net.Listen("tcp", net.JoinHostPort("", port))
+	if err != nil {
+		fmt.Printf("PikPak stream: %v\n", err)
+		return
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/stream", d.handleStream)
-
-	fmt.Printf("🚀 流式代理服务已启动: http://127.0.0.1:%s\n", port)
-	serverStarted = true
-
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
+	d.streamServer = server
 	go func() {
-		if err := http.ListenAndServe(":"+port, mux); err != nil {
-			fmt.Printf("❌ 代理服务启动失败: %v\n", err)
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			fmt.Printf("PikPak stream: %v\n", err)
 		}
 	}()
+}
+
+func (d *PikPakClient) streamHTTPClient() *http.Client {
+	d.streamMu.Lock()
+	defer d.streamMu.Unlock()
+	if d.streamTransport == nil || d.streamProxy != d.ProxyAddr {
+		if d.streamTransport != nil {
+			d.streamTransport.CloseIdleConnections()
+		}
+		d.streamTransport = netutil.NewTransport(d.ProxyAddr)
+		d.streamProxy = d.ProxyAddr
+	}
+	return &http.Client{Transport: d.streamTransport}
+}
+
+func (d *PikPakClient) CloseIdleConnections() {
+	d.Client.GetClient().CloseIdleConnections()
+	d.streamMu.Lock()
+	defer d.streamMu.Unlock()
+	if d.streamTransport != nil {
+		d.streamTransport.CloseIdleConnections()
+	}
+}
+
+func (d *PikPakClient) Shutdown(ctx context.Context) error {
+	defer d.CloseIdleConnections()
+	d.streamMu.Lock()
+	server := d.streamServer
+	d.streamMu.Unlock()
+	if server == nil {
+		return nil
+	}
+	err := server.Shutdown(ctx)
+	if err != nil {
+		_ = server.Close()
+	}
+	d.streamMu.Lock()
+	if d.streamServer == server {
+		d.streamServer = nil
+	}
+	d.streamMu.Unlock()
+	return err
 }
 
 func (d *PikPakClient) handleStream(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +104,7 @@ func (d *PikPakClient) handleStream(w http.ResponseWriter, r *http.Request) {
 	// 2. 获取直链 (PikPak 链接有时效性，每次播放最好重新获取，或者做个简单的缓存)
 	// 这里为了响应速度，如果能传入 link 最好，但为了架构解耦，我们现场获取
 	// 注意：GetDownloadUrl 内部已经处理了验证码和签名
-	downloadLink, err := d.GetDownloadUrl(fileID)
+	downloadLink, err := d.GetDownloadUrlContext(r.Context(), fileID)
 	if err != nil {
 		errMsg := fmt.Sprintf("Failed to get link: %v", err)
 		http.Error(w, errMsg, http.StatusInternalServerError)
@@ -85,19 +133,7 @@ func (d *PikPakClient) handleStream(w http.ResponseWriter, r *http.Request) {
 	outReq.Header.Set("User-Agent", d.UserAgent)
 
 	// 6. 准备 HTTP Client (按需走代理)
-	transport := &http.Transport{
-		ForceAttemptHTTP2: false,
-	}
-	if d.ProxyAddr != "" {
-		if proxyURL, err := url.Parse(d.ProxyAddr); err == nil {
-			transport.Proxy = http.ProxyURL(proxyURL)
-		}
-	}
-	// 设置较短的 Header 超时，但 Body 读取不设超时
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   0,
-	}
+	client := d.streamHTTPClient()
 
 	// 7. 发起请求
 	resp, err := client.Do(outReq)

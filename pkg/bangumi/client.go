@@ -1,7 +1,9 @@
 package bangumi
 
 import (
+	"context"
 	"fmt"
+	"net/url"
 	"sync"
 	"time"
 
@@ -149,18 +151,22 @@ type Episode struct {
 
 // GetCalendar 获取每日放送表 (对应 bangumi_api.py 中的功能)
 func (b *BangumiClient) GetCalendar() ([]CalendarItem, error) {
+	return b.GetCalendarContext(context.Background())
+}
+
+func (b *BangumiClient) GetCalendarContext(ctx context.Context) ([]CalendarItem, error) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	var result []CalendarItem
 	// API: GET /calendar
-	response, err := b.client.R().
+	response, err := b.client.R().SetContext(ctx).
 		SetResult(&result).
 		Get("https://api.bgm.tv/calendar")
 
 	if err != nil {
 		return nil, fmt.Errorf("请求 Bangumi 日历失败: %v", err)
 	}
-	if response.IsError() || len(result) == 0 {
+	if !response.IsSuccess() || len(result) == 0 {
 		return nil, fmt.Errorf("Bangumi 日历接口返回 HTTP %d 或空日历", response.StatusCode())
 	}
 	return result, nil
@@ -172,14 +178,17 @@ func (b *BangumiClient) SearchSubject(keywords string) ([]Subject, error) {
 	defer b.mu.RUnlock()
 	var result SearchResult
 	// API: GET /search/subject/{keywords}?type=2 (2代表动画)
-	_, err := b.client.R().
+	response, err := b.client.R().
 		SetResult(&result).
 		SetQueryParam("type", "2").
 		SetQueryParam("responseGroup", "small").
-		Get("https://api.bgm.tv/search/subject/" + keywords)
+		Get("https://api.bgm.tv/search/subject/" + url.PathEscape(keywords))
 
 	if err != nil {
 		return nil, fmt.Errorf("搜索失败: %v", err)
+	}
+	if err := checkStatus(response); err != nil {
+		return nil, err
 	}
 	return result.List, nil
 }
@@ -189,11 +198,14 @@ func (b *BangumiClient) GetSubject(subjectID int) (*Subject, error) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	var result Subject
-	_, err := b.client.R().
+	response, err := b.client.R().
 		SetResult(&result).
 		Get(fmt.Sprintf("https://api.bgm.tv/v0/subjects/%d", subjectID))
 
 	if err != nil {
+		return nil, err
+	}
+	if err := checkStatus(response); err != nil {
 		return nil, err
 	}
 	return &result, nil
@@ -208,15 +220,18 @@ func (b *BangumiClient) GetUserCollection(uid string) ([]UserCollection, error) 
 	}
 	// API: GET /v0/users/{username}/collections?subject_type=2&type=3&limit=30
 	// subject_type=2 (Anime), type=3 (Doing/Watching)
-	_, err := b.client.R().
+	response, err := b.client.R().
 		SetResult(&result).
 		SetQueryParam("subject_type", "2").
 		SetQueryParam("type", "3").
 		SetQueryParam("limit", "50").
-		Get(fmt.Sprintf("https://api.bgm.tv/v0/users/%s/collections", uid))
+		Get(fmt.Sprintf("https://api.bgm.tv/v0/users/%s/collections", url.PathEscape(uid)))
 
 	if err != nil {
 		return nil, fmt.Errorf("获取在看列表失败: %v", err)
+	}
+	if err := checkStatus(response); err != nil {
+		return nil, err
 	}
 	return result.Data, nil
 }
@@ -239,8 +254,8 @@ func (b *BangumiClient) UpdateCollectionStatus(subjectID int, status int) error 
 	if err != nil {
 		return fmt.Errorf("更新收藏状态失败: %v", err)
 	}
-	if resp.IsError() {
-		return fmt.Errorf("API Error: %s", resp.String())
+	if err := checkStatus(resp); err != nil {
+		return err
 	}
 	return nil
 }
@@ -258,7 +273,7 @@ func (b *BangumiClient) GetSubjectDetail(subjectID int) (*SubjectDetail, error) 
 	if err != nil {
 		return nil, fmt.Errorf("获取番剧详情失败: %v", err)
 	}
-	if response.IsError() || result.ID == 0 {
+	if !response.IsSuccess() || result.ID == 0 {
 		return nil, fmt.Errorf("Bangumi 番剧详情接口返回 HTTP %d", response.StatusCode())
 	}
 	return &result, nil
@@ -284,7 +299,7 @@ func (b *BangumiClient) GetSubjectEpisodes(subjectID int) ([]Episode, error) {
 		if err != nil {
 			return nil, fmt.Errorf("获取剧集列表失败: %v", err)
 		}
-		if response.IsError() {
+		if !response.IsSuccess() {
 			return nil, fmt.Errorf("Bangumi 剧集接口返回 HTTP %d", response.StatusCode())
 		}
 		episodes = append(episodes, result.Data...)
@@ -308,4 +323,11 @@ func (b *BangumiClient) Configure(token, proxy string) {
 	} else {
 		b.client.SetProxy(proxy)
 	}
+}
+
+func checkStatus(response *resty.Response) error {
+	if !response.IsSuccess() {
+		return fmt.Errorf("Bangumi 接口返回 HTTP %d", response.StatusCode())
+	}
+	return nil
 }

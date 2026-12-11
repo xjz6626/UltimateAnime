@@ -21,6 +21,7 @@ import (
 
 // A task owns its account and cloud IDs even after the active account changes.
 type DownloadTask struct {
+	Revision       uint64    `json:"revision"`
 	BytesPerSecond int64     `json:"bytes_per_second,omitempty"`
 	DanmakuCount   int       `json:"danmaku_count,omitempty"`
 	ID             string    `json:"id"`
@@ -82,7 +83,9 @@ func (a *App) loadDownloadsLocked() error {
 			return fmt.Errorf("下载任务文件不能为 null")
 		}
 	}
+	recovered := false
 	for id, task := range tasks {
+		previous := task
 		task.BytesPerSecond = 0
 		if task.DanmakuState == "preparing" {
 			task.DanmakuState = "interrupted"
@@ -91,7 +94,17 @@ func (a *App) loadDownloadsLocked() error {
 			task.State = "interrupted"
 			task.Error = "应用退出中断；可继续已有云端任务"
 		}
+		if task != previous {
+			task.Revision++
+			task.UpdatedAt = time.Now()
+			recovered = true
+		}
 		tasks[id] = task
+	}
+	if recovered {
+		if err := storage.WriteJSON(filepath.Join(a.dataDir(), "downloads.json"), tasks); err != nil {
+			return err
+		}
 	}
 	a.downloads = tasks
 	a.downloadSlots = make(chan struct{}, 2)
@@ -118,6 +131,7 @@ func (a *App) saveDownloadLocked(task DownloadTask) error {
 		task.BytesPerSecond = 0
 	}
 	previous, existed := a.downloads[task.ID]
+	task.Revision = previous.Revision + 1
 	task.UpdatedAt = time.Now()
 	a.downloads[task.ID] = task
 	a.downloadPersist.gen++
@@ -167,7 +181,7 @@ func (a *App) mergeLatestDownloadLocked(task *DownloadTask) (DownloadTask, bool,
 	if !ok {
 		return latest, false, nil
 	}
-	if latest.Retries != task.Retries {
+	if latest.Retries != task.Retries || latest.State == "removed" {
 		return latest, true, fmt.Errorf("任务已被新的一次运行替代")
 	}
 	task.DanmakuState, task.DanmakuCount = latest.DanmakuState, latest.DanmakuCount
@@ -183,7 +197,11 @@ func (a *App) updateDownload(task *DownloadTask) error {
 	if _, _, err := a.mergeLatestDownloadLocked(task); err != nil {
 		return err
 	}
-	return a.saveDownloadLocked(*task)
+	if err := a.saveDownloadLocked(*task); err != nil {
+		return err
+	}
+	*task = a.downloads[task.ID]
+	return nil
 }
 
 // updateDownloadProgress publishes progress immediately but throttles disk
@@ -191,13 +209,22 @@ func (a *App) updateDownload(task *DownloadTask) error {
 func (a *App) updateDownloadProgress(task *DownloadTask) error {
 	a.downloadMu.Lock()
 	latest, ok, err := a.mergeLatestDownloadLocked(task)
-	if err != nil || !ok || latest.State != task.State {
+	if err != nil {
+		a.downloadMu.Unlock()
+		return err
+	}
+	if !ok || latest.State != task.State {
 		defer a.downloadMu.Unlock()
-		if err != nil {
+		if err := a.saveDownloadLocked(*task); err != nil {
 			return err
 		}
-		return a.saveDownloadLocked(*task)
+		*task = a.downloads[task.ID]
+		return nil
 	}
+	if task.State != "downloading" {
+		task.BytesPerSecond = 0
+	}
+	task.Revision = latest.Revision + 1
 	task.UpdatedAt = time.Now()
 	a.downloads[task.ID] = *task
 	a.emit("download-task", *task)
@@ -320,11 +347,23 @@ func (a *App) DownloadEpisode(subjectID int, episode float64, magnet string) str
 			task.Retries = old.Retries + 1
 		}
 	}
+	// A resumed task already owns cloud files, including while it waits for a slot.
+	var releaseAccount func()
+	if task.Account != "" && (task.CloudID != "" || task.FileID != "") {
+		var err error
+		releaseAccount, err = a.usePikPakAccount(task.Account)
+		if err != nil {
+			return "Error: " + err.Error()
+		}
+	}
 	if err := a.saveDownloadLocked(task); err != nil {
+		if releaseAccount != nil {
+			releaseAccount()
+		}
 		return "Error: 保存下载任务失败: " + err.Error()
 	}
 	ctx, cancel := context.WithCancel(a.taskContext())
-	run := &downloadRun{cancel: cancel, done: make(chan struct{})}
+	run := &downloadRun{cancel: cancel, done: make(chan struct{}), releaseAccount: releaseAccount}
 	a.downloadRuns[task.ID] = run
 	go a.runDownloadTask(ctx, task, run)
 	return "Started"
@@ -398,12 +437,17 @@ func (a *App) waitOfflineTask(ctx context.Context, client *pikpak.PikPakClient, 
 	}
 }
 
-func (a *App) taskClient(task DownloadTask) (*pikpak.PikPakClient, error) {
+func (a *App) taskClientContext(ctx context.Context, task DownloadTask) (*pikpak.PikPakClient, error) {
+	task.Account = strings.TrimSpace(task.Account)
 	if task.Account == "" {
-		if err := a.loginForDownload(); err != nil {
+		if err := a.loginForDownloadContext(ctx); err != nil {
 			return nil, err
 		}
-		return a.currentPikPakClient(), nil
+		client := a.currentPikPakClient()
+		if client == nil {
+			return nil, fmt.Errorf("PikPak 配置已更新，请重试")
+		}
+		return client, nil
 	}
 	if a.isAccountBlocked(task.Account) {
 		a.dropDownloadClient(task.Account)
@@ -413,11 +457,11 @@ func (a *App) taskClient(task DownloadTask) (*pikpak.PikPakClient, error) {
 		return client, nil
 	}
 	cfg := a.configMgr.Snapshot().GlobalSettings
-	if !slices.Contains(cfg.PikPakUsers, task.Account) {
+	if !slices.ContainsFunc(cfg.PikPakUsers, func(user string) bool { return strings.TrimSpace(user) == task.Account }) {
 		a.dropDownloadClient(task.Account)
 		return nil, fmt.Errorf("任务所属账号已移除，请恢复账号后重试")
 	}
-	return a.downloadClientFor(task.Account, cfg.PikPakPassword, cfg.Proxy)
+	return a.downloadClientFor(ctx, task.Account, cfg.PikPakPassword, cfg.Proxy)
 }
 
 // cachedDownloadClient is a logged-in client for a task account that is not current.
@@ -428,15 +472,21 @@ type cachedDownloadClient struct {
 
 // downloadClientFor reuses an account's client until its password or proxy
 // changes; it is dropped when the account is disabled, removed or fails auth.
-func (a *App) downloadClientFor(account, password, proxy string) (*pikpak.PikPakClient, error) {
-	a.downloadClientMu.Lock()
-	defer a.downloadClientMu.Unlock()
-	if cached, ok := a.downloadClients[account]; ok && cached.password == password && cached.proxy == proxy {
-		return cached.client, nil
+func (a *App) downloadClientFor(ctx context.Context, account, password, proxy string) (*pikpak.PikPakClient, error) {
+	if err := lockContext(ctx, &a.downloadClientMu); err != nil {
+		return nil, err
 	}
-	delete(a.downloadClients, account)
+	defer a.downloadClientMu.Unlock()
+	if cached, ok := a.downloadClients[account]; ok {
+		if cached.password == password && cached.proxy == proxy {
+			return cached.client, nil
+		}
+		cached.client.CloseIdleConnections()
+		delete(a.downloadClients, account)
+	}
 	client := pikpak.NewPikPakClient(account, password, proxy)
-	if err := client.Login(); err != nil {
+	if err := client.LoginContext(ctx); err != nil {
+		client.CloseIdleConnections()
 		return nil, err
 	}
 	if a.downloadClients == nil {
@@ -448,8 +498,12 @@ func (a *App) downloadClientFor(account, password, proxy string) (*pikpak.PikPak
 
 func (a *App) dropDownloadClient(account string) {
 	a.downloadClientMu.Lock()
+	cached, ok := a.downloadClients[account]
 	delete(a.downloadClients, account)
 	a.downloadClientMu.Unlock()
+	if ok {
+		cached.client.CloseIdleConnections()
+	}
 }
 
 // isPikPakAuthError matches failures left after the client's own re-login retry.
@@ -469,6 +523,9 @@ func isPikPakAuthError(err error) bool {
 func (a *App) runDownloadTask(ctx context.Context, task DownloadTask, run *downloadRun) {
 	defer a.finishDownloadRun(task.ID, run)
 	defer run.cancel()
+	if run.releaseAccount != nil {
+		defer run.releaseAccount()
+	}
 	select {
 	case a.downloadSlots <- struct{}{}:
 		defer func() { <-a.downloadSlots }()
@@ -491,16 +548,15 @@ func (a *App) runDownloadTask(ctx context.Context, task DownloadTask, run *downl
 			// Keep failure visible in the live snapshot even if the disk is unavailable,
 			// but never let a superseded run overwrite the newer one.
 			task.Error += "; 保存任务失败: " + saveErr.Error()
-			if !a.storeUnsavedDownload(task) {
+			if !a.storeUnsavedDownload(&task) {
 				return
 			}
-			a.emit("download-task", task)
 		}
 		if ctx.Err() != nil {
 			return
 		}
 		a.Log("ERROR", "下载失败: "+task.Error)
-		a.emit("download-error", map[string]any{"subject_id": task.SubjectID, "ep_sort": task.Episode, "error": task.Error})
+		a.emit("download-error", map[string]any{"id": task.ID, "revision": task.Revision, "subject_id": task.SubjectID, "ep_sort": task.Episode, "error": task.Error})
 	}
 	if err := ctx.Err(); err != nil {
 		fail(err)
@@ -512,19 +568,33 @@ func (a *App) runDownloadTask(ctx context.Context, task DownloadTask, run *downl
 		}
 	}
 	if !task.LocalReady {
-		client, err := a.taskClient(task)
+		client, err := a.taskClientContext(ctx, task)
 		if err != nil {
 			fail(err)
 			return
 		}
+		defer func() { client.CloseIdleConnections() }()
 		if err := ctx.Err(); err != nil {
 			fail(err)
 			return
 		}
+		var release func()
+		defer func() {
+			if release != nil {
+				release()
+			}
+		}()
+		if run.releaseAccount == nil && (task.FileID != "" || task.CloudID != "") {
+			release, err = a.usePikPakAccount(client.Username)
+			if err != nil {
+				fail(err)
+				return
+			}
+		}
 		if task.FileID == "" {
 			cloud := pikpak.OfflineTask{ID: task.CloudID}
 			if task.CloudID == "" {
-				created, owner, err := a.addOfflineTaskWithContext(ctx, client, task.Magnet, len(a.configMgr.Snapshot().GlobalSettings.PikPakUsers), a.nextPikPakClient)
+				created, owner, err := a.createOfflineTask(ctx, client, task.Magnet, len(a.configMgr.Snapshot().GlobalSettings.PikPakUsers), func() (*pikpak.PikPakClient, error) { return a.nextPikPakClientContext(ctx) }, func(done func()) { release = done })
 				if err != nil {
 					fail(err)
 					return
@@ -560,7 +630,7 @@ func (a *App) runDownloadTask(ctx context.Context, task DownloadTask, run *downl
 			fail(err)
 			return
 		}
-		fileID, name, size, _, err := a.resolvePikPakFile(client, task.FileID, task.FileName, task.Episode)
+		fileID, name, size, _, err := a.resolvePikPakFileContext(ctx, client, task.FileID, task.FileName, task.Episode)
 		if err != nil {
 			fail(err)
 			return
@@ -621,7 +691,7 @@ func (a *App) runDownloadTask(ctx context.Context, task DownloadTask, run *downl
 	if task.State != "completed" {
 		return
 	}
-	a.emit("download-complete", map[string]any{"subject_id": task.SubjectID, "ep_sort": task.Episode, "path": task.Path})
+	a.emit("download-complete", map[string]any{"id": task.ID, "revision": task.Revision, "subject_id": task.SubjectID, "ep_sort": task.Episode, "path": task.Path})
 }
 
 func (a *App) startTaskDanmaku(task DownloadTask, refresh bool) {
@@ -683,14 +753,14 @@ func (a *App) releaseTaskDanmaku(id string, token uint64) {
 
 // storeUnsavedDownload keeps an unsaved result visible only while this run
 // (same Retries generation) still owns the task.
-func (a *App) storeUnsavedDownload(task DownloadTask) bool {
+func (a *App) storeUnsavedDownload(task *DownloadTask) bool {
 	a.downloadMu.Lock()
 	defer a.downloadMu.Unlock()
-	latest, ok := a.downloads[task.ID]
-	if !ok || latest.Retries != task.Retries {
+	if _, ok, err := a.mergeLatestDownloadLocked(task); !ok || err != nil {
 		return false
 	}
-	a.downloads[task.ID] = task
+	a.publishDownloadFallbackLocked(*task)
+	*task = a.downloads[task.ID]
 	return true
 }
 
@@ -715,4 +785,63 @@ func (s *transferSample) observe(now time.Time, current, total int64) (int64, bo
 	rate := int64(float64(s.received) / elapsed.Seconds())
 	s.at, s.received = now, 0
 	return rate, true
+}
+
+// Used only after a failed disk write, so the live UI still reflects reality.
+// A later successful save persists this revision and advances it again.
+func (a *App) publishDownloadFallbackLocked(task DownloadTask) {
+	task.Revision = a.downloads[task.ID].Revision + 1
+	task.UpdatedAt = time.Now()
+	if task.State != "downloading" {
+		task.BytesPerSecond = 0
+	}
+	a.downloads[task.ID] = task
+	a.emit("download-task", task)
+}
+
+// Persist all matching task invalidations together. If persistence fails after
+// media is gone, retain library records for retry and publish the truthful live
+// state with an explicit error instead of advertising playable completed media.
+func (a *App) invalidateEpisodeDownloadsLocked(subjectID int, episode float64, path string) error {
+	next := maps.Clone(a.downloads)
+	var changed []DownloadTask
+	for id, task := range next {
+		matches := task.SubjectID == subjectID && task.Episode == episode || id == downloadKey(subjectID, episode)
+		if !matches || (path != "" && filepath.Clean(a.absoluteMediaPath(task.Path)) != filepath.Clean(a.absoluteMediaPath(path))) {
+			continue
+		}
+		if task.State != "completed" && !task.LocalReady && task.State != "removed" {
+			continue
+		}
+		if activeDownload(task.State) {
+			continue
+		}
+		if cancel := a.downloadDanmaku[id]; cancel != nil {
+			cancel()
+			delete(a.downloadDanmaku, id)
+		}
+		task.State, task.LocalReady, task.Progress, task.BytesPerSecond = "removed", false, 0, 0
+		task.DanmakuState, task.DanmakuCount, task.Error = "", 0, ""
+		task.Revision++
+		task.UpdatedAt = time.Now()
+		next[id] = task
+		changed = append(changed, task)
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	a.downloadPersist.gen++
+	err := a.writeDownloadSnapshot(a.downloadPersist.gen, next)
+	if err == nil {
+		a.downloadPersist.savedAt = time.Now()
+	}
+	a.downloads = next
+	for _, task := range changed {
+		if err != nil {
+			task.Error = "本地视频已移除，保存任务失败，请重试: " + err.Error()
+			a.downloads[task.ID] = task
+		}
+		a.emit("download-task", task)
+	}
+	return err
 }

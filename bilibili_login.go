@@ -19,10 +19,7 @@ type bilibiliLoginSession struct {
 }
 
 func (a *App) bilibiliContext() (context.Context, context.CancelFunc) {
-	parent := a.ctx
-	if parent == nil {
-		parent = context.Background()
-	}
+	parent := a.taskContext()
 	return context.WithTimeout(parent, 30*time.Second)
 }
 

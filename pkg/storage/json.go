@@ -21,14 +21,15 @@ func WriteJSON(path string, value any) error {
 		if !json.Valid(old) {
 			return fmt.Errorf("%s 已损坏；请先修复文件或从 .bak 恢复，原文件未覆盖", path)
 		}
-		if err := writeAtomic(path+".bak", old); err != nil {
+		if err := WriteAtomic(path+".bak", old); err != nil {
 			return fmt.Errorf("备份失败: %w", err)
 		}
 	}
-	return writeAtomic(path, data)
+	return WriteAtomic(path, data)
 }
 
-func writeAtomic(path string, data []byte) error {
+// WriteAtomic replaces a cache entry only after a complete same-directory write.
+func WriteAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}

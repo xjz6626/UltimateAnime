@@ -1,11 +1,15 @@
 package imgproxy
 
 import (
+	"UltimateAnime/pkg/netutil"
+	"UltimateAnime/pkg/storage"
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,16 +25,21 @@ type Proxy struct {
 	proxyAddr string
 	mux       *http.ServeMux
 	mu        sync.RWMutex
-	started   bool
+	server    *http.Server
+	transport *http.Transport
 }
 
 // New 创建一个图片代理
 func New(cacheDir string) *Proxy {
 	_ = os.MkdirAll(cacheDir, 0755)
-	return &Proxy{
-		cacheDir: cacheDir,
-		mux:      http.NewServeMux(),
+	p := &Proxy{
+		cacheDir:  cacheDir,
+		mux:       http.NewServeMux(),
+		transport: netutil.NewTransport(""),
 	}
+	p.mux.HandleFunc("/img", p.handle)
+	p.mux.HandleFunc("/img/health", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
+	return p
 }
 
 // Mux 返回内部 ServeMux，允许其他服务（如 PikPak 流式代理）注册路径
@@ -42,33 +51,59 @@ func (p *Proxy) Mux() *http.ServeMux {
 func (p *Proxy) SetProxy(addr string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.transport != nil && p.proxyAddr == addr {
+		return
+	}
+	old := p.transport
+	p.transport = netutil.NewTransport(addr)
 	p.proxyAddr = addr
+	if old != nil {
+		old.CloseIdleConnections()
+	}
 	fmt.Printf("🖼️  [ImgProxy] 上游代理已更新: %s\n", addr)
 }
 
 // Start 在指定端口启动 HTTP 服务（用独立的 ServeMux，不污染全局）
 func (p *Proxy) Start(port string) error {
 	p.mu.Lock()
-	if p.started {
-		p.mu.Unlock()
+	defer p.mu.Unlock()
+	if p.server != nil {
 		return nil
 	}
-	p.started = true
-	p.mu.Unlock()
-
-	p.mux.HandleFunc("/img", p.handle)
-	p.mux.HandleFunc("/img/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("ok"))
-	})
-
-	addr := "127.0.0.1:" + port
+	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", port))
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Handler: p.mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
+	p.server = server
 	go func() {
-		fmt.Printf("🖼️  [ImgProxy] 服务启动: http://%s/img\n", addr)
-		if err := http.ListenAndServe(addr, p.mux); err != nil {
-			fmt.Printf("❌ [ImgProxy] 启动失败: %v\n", err)
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			fmt.Printf("ImgProxy: %v\n", err)
 		}
 	}()
 	return nil
+}
+
+func (p *Proxy) Shutdown(ctx context.Context) error {
+	p.mu.RLock()
+	server, transport := p.server, p.transport
+	p.mu.RUnlock()
+	if transport != nil {
+		defer transport.CloseIdleConnections()
+	}
+	if server == nil {
+		return nil
+	}
+	err := server.Shutdown(ctx)
+	if err != nil {
+		_ = server.Close()
+	}
+	p.mu.Lock()
+	if p.server == server {
+		p.server = nil
+	}
+	p.mu.Unlock()
+	return err
 }
 
 func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
@@ -110,19 +145,10 @@ func (p *Proxy) serveImage(w http.ResponseWriter, r *http.Request, allowed func(
 		}
 	}
 
-	// 2. 准备 HTTP client，按需走上游代理
+	// Copy the client policy per request while sharing the owned pool.
 	p.mu.RLock()
-	upstream := p.proxyAddr
+	transport := p.transport
 	p.mu.RUnlock()
-
-	transport := &http.Transport{
-		ForceAttemptHTTP2: false,
-	}
-	if upstream != "" {
-		if proxyURL, err := url.Parse(upstream); err == nil {
-			transport.Proxy = http.ProxyURL(proxyURL)
-		}
-	}
 	client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
 	if allowed != nil {
 		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -134,7 +160,7 @@ func (p *Proxy) serveImage(w http.ResponseWriter, r *http.Request, allowed func(
 	}
 
 	// 3. 拉图
-	req, err := http.NewRequest("GET", raw, nil)
+	req, err := http.NewRequestWithContext(r.Context(), "GET", raw, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -182,11 +208,9 @@ func (p *Proxy) serveImage(w http.ResponseWriter, r *http.Request, allowed func(
 		w.Header().Set("Content-Type", contentType)
 	}
 
-	// 4. 写缓存（异步，避免阻塞响应）
+	// Publish only complete cache files; no detached writer can outlive shutdown.
 	if allowed == nil {
-		go func(path string, b []byte) {
-			_ = os.WriteFile(path, b, 0644)
-		}(cachePath, data)
+		_ = storage.WriteAtomic(cachePath, data)
 	}
 
 	// 5. 返回给浏览器

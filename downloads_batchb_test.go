@@ -145,14 +145,14 @@ func TestTaskClientReusesCachedAccountAndDropsUnavailable(t *testing.T) {
 	seed()
 	task := DownloadTask{Account: "other"}
 	for range 3 {
-		if got, err := a.taskClient(task); err != nil || got != cached {
+		if got, err := a.taskClientContext(a.taskContext(), task); err != nil || got != cached {
 			t.Fatalf("cache not reused: %v", err)
 		}
 	}
 	if result := a.SetAccountBlockStatus("other", true); result != "Success" {
 		t.Fatal(result)
 	}
-	if _, err := a.taskClient(task); err == nil {
+	if _, err := a.taskClientContext(a.taskContext(), task); err == nil {
 		t.Fatal("disabled account returned a client")
 	}
 	if _, ok := a.downloadClients["other"]; ok {
@@ -163,7 +163,7 @@ func TestTaskClientReusesCachedAccountAndDropsUnavailable(t *testing.T) {
 	}
 	seed()
 	settings.PikPakUsers = []string{"owner"}
-	if _, err := a.taskClient(task); err == nil {
+	if _, err := a.taskClientContext(a.taskContext(), task); err == nil {
 		t.Fatal("removed account returned a client")
 	}
 	if _, ok := a.downloadClients["other"]; ok {
@@ -232,13 +232,13 @@ func TestDanmakuWorkerReleasesEntryOnEarlyExit(t *testing.T) {
 func TestUnsavedFailureDoesNotOverwriteNewerRun(t *testing.T) {
 	a := libraryApp(t)
 	seedDownload(t, a, DownloadTask{ID: "42:1", SubjectID: 42, Episode: 1, State: "downloading", Retries: 2})
-	if a.storeUnsavedDownload(DownloadTask{ID: "42:1", State: "failed", Retries: 1}) {
+	if a.storeUnsavedDownload(&DownloadTask{ID: "42:1", State: "failed", Retries: 1}) {
 		t.Fatal("stale run stored its failure")
 	}
 	if tasks, _ := a.GetDownloadTasks(); tasks[0].State != "downloading" {
 		t.Fatalf("newer run overwritten: %+v", tasks[0])
 	}
-	if !a.storeUnsavedDownload(DownloadTask{ID: "42:1", State: "failed", Retries: 2}) {
+	if !a.storeUnsavedDownload(&DownloadTask{ID: "42:1", State: "failed", Retries: 2}) {
 		t.Fatal("current run could not store its failure")
 	}
 }

@@ -90,3 +90,31 @@ func TestSnapshotAndAccountStateSurviveRestart(t *testing.T) {
 		t.Fatal("disable was not persistent")
 	}
 }
+
+func TestCookieRevisionMergeAndFailedSave(t *testing.T) {
+	mgr := &Manager{ConfigPath: filepath.Join(t.TempDir(), "config.json"), Data: NewDefaultConfig()}
+	legacy := mgr.Data
+	if err := mgr.UpdateBilibiliCookie("fresh"); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Replace(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if got := mgr.Snapshot().Danmaku; got.BilibiliCookie != "fresh" || got.BilibiliCookieRevision != 1 {
+		t.Fatal("legacy form lost login")
+	}
+	snapshot := mgr.Snapshot()
+	if err := os.Remove(mgr.ConfigPath + ".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(mgr.ConfigPath+".bak", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.UpdateBilibiliCookie("failed"); err == nil {
+		t.Fatal("expected failure")
+	}
+	after := mgr.Snapshot()
+	if after.Danmaku != snapshot.Danmaku {
+		t.Fatal("failed save changed live cookie state")
+	}
+}

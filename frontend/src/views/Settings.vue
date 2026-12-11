@@ -3,7 +3,8 @@
     <h1 class="page-title mb-6">⚙️ <span class="text-anime-gradient">系统设置</span></h1>
     <p v-if="loadError" role="alert" class="mb-4 text-red-500">{{ loadError }} <button @click="loadConfig" class="btn-soft ml-2 min-h-[44px] px-3 py-1 text-sm">重试</button></p>
     
-    <div class="space-y-6 max-w-2xl">
+    <p v-if="loading" role="status" class="mb-4 text-gray-400">正在读取配置…</p>
+    <fieldset :disabled="loading || !loaded || saving" :aria-busy="loading || saving" class="space-y-6 max-w-2xl min-w-0">
       <!-- PikPak 设置 -->
       <div class="ua-card p-6">
         <h2 class="text-lg font-semibold mb-4 text-pink-500 flex items-center">
@@ -123,7 +124,7 @@
         </h2>
         <div class="space-y-4">
            <div>
-            <p class="text-xs text-gray-400">保存后统一用于后续 Bangumi、资源搜索、PikPak 和弹幕请求；正在运行的任务继续使用原连接。</p>
+            <p class="text-xs text-gray-400">保存后用于后续 Bangumi、资源搜索和 PikPak 请求；B 站弹幕请求直接连接，不经过此代理。正在运行的任务继续使用原连接。</p>
             <label class="block text-sm text-gray-400 mb-1">HTTP 代理 <span class="text-xs text-gray-500">(例如 http://127.0.0.1:7890)</span></label>
             <input v-model="config.global_settings.proxy" type="text" class="ua-input w-full p-2.5" placeholder="留空则不使用代理">
           </div>
@@ -150,19 +151,22 @@
 
       <!-- 保存按钮 -->
       <div class="flex justify-end pt-4">
-        <button @click="saveConfig" :disabled="saving || !!loadError" class="btn-primary px-6 py-3">
+        <button @click="saveConfig" :disabled="saving || loading || !loaded || !!loadError" class="btn-primary px-6 py-3">
           <span v-if="saving" class="sakura-spinner sakura-spinner-sm mr-2" aria-hidden="true"></span>
           {{ saving ? '保存中...' : '💾 保存配置' }}
         </button>
       </div>
-    </div>
+    </fieldset>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue';
-import { GetAppConfig, SaveAppConfig, GetBlockedAccounts, SetAccountBlockStatus, ClearPikPakStorage, CleanPastSeasonVideos } from '../api';
+import { GetBlockedAccounts, SetAccountBlockStatus, ClearPikPakStorage, CleanPastSeasonVideos } from '../api';
 import BilibiliLogin from '../components/BilibiliLogin.vue';
+import { useAppConfig } from '../composables/useAppConfig.js';
+
+const { config, loading, loaded, saving, loadError, loadConfig, saveConfig: submitConfig, updateBilibiliSession: refreshBilibiliSession } = useAppConfig();
 
 const cleaning = ref(false);
 const cleanupMessage = ref('');
@@ -184,35 +188,8 @@ async function cleanPastSeasons() {
   } catch (err) { cleanupMessage.value = '清理失败：' + err; }
   finally { cleaning.value = false; }
 }
-const saving = ref(false);
-const loadError = ref('');
 const clearingAccounts = ref({});
-const config = ref({
-  global_settings: { pikpak_users: [''], pikpak_password: '', proxy: '' },
-  local_storage: { anime_dir: '' },
-  torrent_searcher: { auto_select_magnet: false },
-  danmaku: { enabled: true, auto_select: false, bilibili_cookie: '' },
-  player: { mpv_path: '', mpv_args: '' }
-});
 const blockedAccounts = ref({});
-
-const loadConfig = async () => {
-  try {
-    loadError.value = '';
-    const res = await GetAppConfig();
-    // 确保数组存在
-    if (!res.global_settings.pikpak_users) res.global_settings.pikpak_users = [''];
-    if (res.global_settings.pikpak_users.length === 0) res.global_settings.pikpak_users.push('');
-    if (!res.torrent_searcher) res.torrent_searcher = { auto_select_magnet: false };
-    if (!res.danmaku) res.danmaku = { enabled: true, auto_select: false, bilibili_cookie: '' };
-    // 确保 player 存在
-    if (!res.player) res.player = { mpv_path: '', mpv_args: '' };
-    
-    config.value = res;
-  } catch (err) {
-    loadError.value = "加载配置失败，原文件已保留：" + err;
-  }
-};
 
 const loadBlockedAccounts = async () => {
   try {
@@ -224,8 +201,7 @@ const loadBlockedAccounts = async () => {
 
 const updateBilibiliSession = async () => {
   try {
-    const latest = await GetAppConfig();
-    config.value.danmaku.bilibili_cookie = latest.danmaku.bilibili_cookie;
+    await refreshBilibiliSession();
   } catch (err) { alert('读取 B 站登录状态失败：' + err); }
 };
 
@@ -293,10 +269,9 @@ const clearStorageForUser = async (username) => {
 };
 
 const saveConfig = async () => {
-  saving.value = true;
   try {
-    const jsonStr = JSON.stringify(config.value);
-    const res = await SaveAppConfig(jsonStr);
+    const res = await submitConfig();
+    if (res === undefined) return;
     if (res === "Success") {
       alert("配置已保存。Token 与代理对后续请求生效；账号与下载目录用于新任务；播放器参数用于下次播放。");
     } else {
@@ -304,8 +279,6 @@ const saveConfig = async () => {
     }
   } catch (err) {
     alert("保存异常: " + err);
-  } finally {
-    saving.value = false;
   }
 };
 const clearStorage = async () => {

@@ -63,6 +63,7 @@
                   <!-- 追番按钮 -->
                   <button 
                     @click.stop="toggleCollection(item)"
+                    :disabled="followBusy.has(item.id)"
                     class="min-h-[44px] w-full py-1.5 text-sm sm:min-h-0 sm:text-xs"
                     :class="item.is_collected ? 'btn-soft enabled:hover:border-red-400/60 enabled:hover:bg-red-500/10 enabled:hover:text-red-500' : 'btn-primary'"
                   >
@@ -82,8 +83,12 @@
     </div>
 
     <!-- 详情弹窗 -->
-    <div v-if="selectedItem" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click="closeDetail()">
-      <div class="ua-panel h-[100dvh] w-full overflow-y-auto overscroll-contain sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-3xl sm:border" @click.stop>
+    <div v-if="selectedItem" role="dialog" aria-modal="true" aria-label="番剧详情" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click="closeDetail()">
+      <div class="ua-panel text-gray-50 h-[100dvh] w-full overflow-y-auto overscroll-contain sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-3xl sm:border" @click.stop>
+        <header class="sticky top-0 z-20 flex min-h-[60px] items-center justify-between border-b border-pink-400/20 bg-gray-900 px-4">
+          <h2 class="font-bold text-gray-50">番剧详情</h2>
+          <button @click="closeDetail()" aria-label="关闭详情" class="btn-soft h-11 w-11 shrink-0 rounded-full">✕</button>
+        </header>
         <div v-if="detailLoading" class="p-10 text-center text-gray-400">
           <div class="sakura-spinner mb-4" aria-hidden="true"></div>
           <p>正在获取详细信息...</p>
@@ -97,7 +102,6 @@
           <div class="h-32 overflow-hidden relative sm:h-48">
              <img :src="proxyImg(detailData.subject.images.large)" @error="onImgError($event, detailData.subject.images.large)" referrerpolicy="no-referrer" class="w-full object-cover opacity-30 blur-sm transform scale-110">
              <div class="absolute inset-0 bg-gradient-to-b from-transparent to-gray-900"></div>
-             <button @click="closeDetail()" aria-label="关闭详情" class="btn-soft absolute right-3 top-3 h-11 w-11 rounded-full bg-black/60 text-white enabled:hover:bg-black/80 enabled:hover:text-white sm:right-4 sm:top-4">✕</button>
           </div>
           
           <div class="relative -mt-10 flex flex-col items-start gap-4 px-4 pb-6 sm:-mt-20 sm:gap-6 sm:px-8 sm:pb-8 md:flex-row">
@@ -131,8 +135,8 @@
                 <p class="text-gray-400 text-sm leading-relaxed max-h-32 overflow-y-auto pr-2">{{ detailData.subject.summary || '暂无简介' }}</p>
               </div>
 
-              <button @click="toggleFollow" class="mb-4 mr-3 min-h-[44px] px-4 text-sm" :class="detailData.is_followed ? 'btn-soft' : 'btn-primary'">{{ detailData.is_followed ? '取消追番（保留记录）' : '追番' }}</button>
-              <button @click="requestDanmakuSource(detailData.subject.id, detailData.episodes[0]?.sort || 1, true, detailData.episodes)" class="btn-outline mb-4 min-h-[44px] px-4 text-sm">💬 选择／更换 B 站弹幕</button>
+              <button @click="toggleFollow" :disabled="followBusy.has(detailData.subject.id)" class="mb-4 mr-3 min-h-[44px] px-4 text-sm" :class="detailData.is_followed ? 'btn-soft' : 'btn-primary'">{{ detailData.is_followed ? '取消追番（保留记录）' : '追番' }}</button>
+              <button @click="chooseDanmakuSource" class="btn-outline mb-4 min-h-[44px] px-4 text-sm">💬 选择／更换 B 站弹幕</button>
 
               <!-- 剧集列表预览 -->
               <div>
@@ -166,12 +170,12 @@
     </div>
 
     <!-- 磁力选择弹窗 -->
-    <div v-if="showMagnetPicker" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click.self="showMagnetPicker = false">
+    <div v-if="showMagnetPicker" role="dialog" aria-modal="true" aria-label="磁力选择" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-0 backdrop-blur-sm sm:p-4" @click.self="closeMagnetPicker">
       <div class="ua-panel flex h-[100dvh] w-full flex-col overflow-hidden sm:h-auto sm:max-h-[80vh] sm:max-w-4xl sm:rounded-3xl sm:border">
         <div class="shrink-0 border-b border-gray-700/60 p-4 sm:p-6">
           <div class="flex items-center justify-between mb-4">
             <h2 class="text-lg font-bold text-gray-50 sm:text-xl">选择磁力链接 - 第 {{ magnetPickerEp?.sort }} 集</h2>
-            <button @click="showMagnetPicker = false" aria-label="关闭磁力选择" class="btn-soft h-11 w-11 shrink-0 rounded-full text-2xl">&times;</button>
+            <button @click="closeMagnetPicker" aria-label="关闭磁力选择" class="btn-soft h-11 w-11 shrink-0 rounded-full text-2xl">&times;</button>
           </div>
           
           <!-- 搜索关键词输入 -->
@@ -253,10 +257,10 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue';
-import { GetBangumiCalendar, FollowLocal, UnfollowLocal, GetLocalFollows, EventsOn, isWebMode } from '../api.js';
+import { GetBangumiCalendar, GetLocalFollows, EventsOn, isWebMode } from '../api.js';
 import { proxyImg } from '../utils/image.js';
 import { useAnimeDetail } from '../composables/useAnimeDetail.js';
-import { requestDanmakuSource } from '../composables/useDanmakuPicker.js';
+import { toggleSubjectFollow } from '../composables/useFollowToggle.js';
 
 const calendar = ref([]);
 const formatAirTime = (timestamp) => new Date(timestamp * 1000).toLocaleString('zh-CN', {
@@ -286,7 +290,7 @@ const selectDay = (id) => {
 };
 
 const {
- operationMessage, toggleFollow, selectedItem, detailData, detailLoading, detailError, showDetail, closeDetail,
+ operationMessage, toggleFollow, followBusy, chooseDanmakuSource, closeMagnetPicker, selectedItem, detailData, detailLoading, detailError, showDetail, closeDetail,
  showMagnetPicker, episodeAction, magnetPickerEp, magnetSearchKeyword, magnetSearching, magnetCandidates, magnetSearchError,
  getEpisodeClass, available, downloaded, watched, searchMagnetList, selectMagnet, handleEpisodeTap, handleEpisodeContext,
  handleEpisodeDelete, downloadSelectedEpisode, restartSelectedEpisode, markSelectedEpisode, searchSelectedEpisode,
@@ -317,7 +321,11 @@ const activeDayData = computed(() => {
   return { ...day, items: itemsWithStatus };
 });
 
+let listGeneration = 0, alive = true;
 const fetchCalendar = async () => {
+  if (!alive) return;
+  const request = ++listGeneration;
+  const active = () => alive && request === listGeneration;
   try {
     loading.value = true;
     error.value = '';
@@ -328,6 +336,7 @@ const fetchCalendar = async () => {
         GetLocalFollows()
     ]);
 
+    if (!active()) return;
     if (followRes) {
         localFollows.value = followRes;
     }
@@ -339,48 +348,30 @@ const fetchCalendar = async () => {
         }
     }
   } catch (err) {
-    console.error(err);
-    error.value = err.toString();
+    if (active()) error.value = String(err);
   } finally {
-    loading.value = false;
-    scrollToActiveDay();
+    if (active()) { loading.value = false; scrollToActiveDay(); }
   }
 };
 
 const toggleCollection = async (item) => {
   try {
-    if (item.is_collected) {
-        // 取消追番
-        const res = await UnfollowLocal(item.id);
-        if (res === "Success") {
-            // 更新本地列表
-            localFollows.value = localFollows.value.filter(f => f.subject_id !== item.id);
-        } else {
-            alert("取消失败: " + res);
-        }
-    } else {
-        // 添加追番
-        const res = await FollowLocal(item);
-        if (res === "Success") {
-            // 重新获取列表以确保同步
-            const newList = await GetLocalFollows();
-            localFollows.value = newList;
-            await fetchCalendar();
-        } else if (res === "Already followed") {
-             // ignore
-        } else {
-            alert("添加失败: " + res);
-        }
-    }
-  } catch (err) {
-    alert("错误: " + err);
-  }
+    await toggleSubjectFollow(item, item.is_collected, async target => {
+      if (!alive) return;
+      listGeneration++; // Invalidate reads started before this mutation committed.
+      localFollows.value = localFollows.value.filter(f => f.subject_id !== item.id);
+      if (target) localFollows.value.push({ ...item, subject_id: item.id });
+      if (detailData.value?.subject.id === item.id) detailData.value.is_followed = target;
+      await fetchCalendar();
+    });
+  } catch (err) { if (alive) alert('错误: ' + err); }
 };
 
-let stopDownloadEvents;
+let stopDownloadEvents, stopConnectionEvents;
 let refreshTimer;
 onMounted(() => {
   fetchCalendar();
+  stopConnectionEvents = EventsOn('connection-restored', fetchCalendar);
   refreshTimer = setInterval(fetchCalendar, 60 * 60 * 1000);
 
   // 监听下载完成事件，实时更新 UI
@@ -401,6 +392,8 @@ onMounted(() => {
 
 });
 onUnmounted(() => {
+    alive = false; listGeneration++;
+    stopConnectionEvents?.();
     clearInterval(refreshTimer);
     stopDownloadEvents?.();
   });

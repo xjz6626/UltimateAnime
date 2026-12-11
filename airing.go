@@ -274,7 +274,6 @@ func sameLocalDay(a, b time.Time) bool {
 
 func (a *App) cachedAiringMappings(ctx context.Context, source airingSource, follows []FollowedItem, now time.Time) (map[int]int, error) {
 	a.mappingMu.Lock()
-	defer a.mappingMu.Unlock()
 	path := filepath.Join(a.getCacheDir(), "airing_mappings.json")
 	var cache airingMappingCache
 	loaded, err := a.loadJSONCache(path, &cache)
@@ -290,7 +289,34 @@ func (a *App) cachedAiringMappings(ctx context.Context, source airingSource, fol
 			}
 		}
 	}
-	if refresh && (cache.AttemptAt.IsZero() || now.Sub(cache.AttemptAt) >= airingRetryDelay) {
+	if pending := a.mappingRefresh; pending != nil {
+		a.mappingMu.Unlock()
+		complete := len(cache.Entries) > 0
+		for _, follow := range follows {
+			if cache.Entries[follow.SubjectID] <= 0 {
+				complete = false
+				break
+			}
+		}
+		// A stale hit can be served immediately. A stale miss must wait for the
+		// refresh so callers do not cache it as an authoritative missing mapping.
+		if complete {
+			return selectAiringMappings(cache.Entries, follows), nil
+		}
+		select {
+		case <-pending:
+			return a.cachedAiringMappings(ctx, source, follows, now)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	due := refresh && (cache.AttemptAt.IsZero() || now.Sub(cache.AttemptAt) >= airingRetryDelay)
+	if due {
+		a.mappingRefresh = make(chan struct{})
+	}
+	a.mappingMu.Unlock()
+	if due {
+		defer func() { a.mappingMu.Lock(); close(a.mappingRefresh); a.mappingRefresh = nil; a.mappingMu.Unlock() }()
 		cache.AttemptAt = now
 		all, lookupErr := source.allMappings(ctx)
 		if lookupErr == nil {
@@ -316,7 +342,6 @@ func (a *App) cachedAiringMappings(ctx context.Context, source airingSource, fol
 
 func (a *App) followedAiringSnapshot() followedAiringCache {
 	a.airingMu.Lock()
-	defer a.airingMu.Unlock()
 	path := filepath.Join(a.getCacheDir(), "followed_airings.json")
 	var cache followedAiringCache
 	loaded, err := a.loadJSONCache(path, &cache)
@@ -326,6 +351,13 @@ func (a *App) followedAiringSnapshot() followedAiringCache {
 	if !loaded || cache.Entries == nil {
 		cache.Entries = make(map[int]followedAiring)
 	}
+	if a.airingRefreshing {
+		a.airingMu.Unlock()
+		return cache
+	}
+	a.airingRefreshing = true
+	a.airingMu.Unlock()
+	defer func() { a.airingMu.Lock(); a.airingRefreshing = false; a.airingMu.Unlock() }()
 	follows := a.GetLocalFollows()
 	now := time.Now()
 	if len(follows) == 0 {
@@ -338,6 +370,7 @@ func (a *App) followedAiringSnapshot() followedAiringCache {
 		return cache
 	}
 	source := newAiringSource(a.configMgr.Snapshot().GlobalSettings.Proxy)
+	defer source.client.CloseIdleConnections()
 	changed := false
 	weeklyDue := cache.WeeklyCheckedAt.IsZero() || now.Sub(cache.WeeklyCheckedAt) >= airingScheduleTTL
 	for _, item := range follows {
@@ -351,7 +384,7 @@ func (a *App) followedAiringSnapshot() followedAiringCache {
 	if weeklyDue && (cache.WeeklyAttemptAt.IsZero() || now.Sub(cache.WeeklyAttemptAt) >= airingRetryDelay) {
 		cache.WeeklyAttemptAt = now
 		changed = true
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(a.taskContext(), 45*time.Second)
 		mapping, lookupErr := a.cachedAiringMappings(ctx, source, follows, now)
 		if lookupErr == nil {
 			ids := make([]int, 0, len(mapping))
@@ -407,7 +440,7 @@ func (a *App) followedAiringSnapshot() followedAiringCache {
 		}
 		if len(ids) > 0 {
 			sort.Ints(ids)
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(a.taskContext(), 30*time.Second)
 			todays, lookupErr := source.todayEpisodes(ctx, ids, now)
 			cancel()
 			if lookupErr != nil {
