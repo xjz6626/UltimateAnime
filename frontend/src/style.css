@@ -27,13 +27,13 @@ html[data-theme='light'] {
     --g-200: 64 54 106;
     --g-300: 87 74 112;
     --g-400: 111 95 135;
-    --g-500: 138 122 158;
+    --g-500: 118 103 142;
     --g-600: 179 163 196;
     --g-700: 236 223 240;
     --g-800: 255 255 255;
     --g-900: 252 245 250;
     --g-950: 247 238 246;
-    --accent-text: 219 39 119;
+    --accent-text: 190 24 93;
     color-scheme: light;
 }
 
@@ -195,19 +195,19 @@ html[data-theme='light'] .sakura-petal { opacity: 0.7; }
     .chip-violet { color: #c4b5fd; background: rgb(139 92 246 / .16);  border-color: rgb(139 92 246 / .4); }
     .chip-red    { color: #fca5a5; background: rgb(239 68 68 / .14);   border-color: rgb(239 68 68 / .38); }
     .chip-muted  { color: rgb(var(--g-300)); background: rgb(var(--g-700) / .5); border-color: rgb(var(--g-600) / .5); }
-    html[data-theme='light'] .chip-pink   { color: #db2777; background: rgb(244 80 156 / .10); }
-    html[data-theme='light'] .chip-blue   { color: #2563eb; background: rgb(59 130 246 / .10); }
+    html[data-theme='light'] .chip-pink   { color: #be185d; background: rgb(244 80 156 / .10); }
+    html[data-theme='light'] .chip-blue   { color: #1d4ed8; background: rgb(59 130 246 / .10); }
     html[data-theme='light'] .chip-green  { color: #047857; background: rgb(16 185 129 / .10); }
-    html[data-theme='light'] .chip-amber  { color: #b45309; background: rgb(245 158 11 / .12); }
+    html[data-theme='light'] .chip-amber  { color: #92400e; background: rgb(245 158 11 / .12); }
     html[data-theme='light'] .chip-violet { color: #6d28d9; background: rgb(139 92 246 / .10); }
-    html[data-theme='light'] .chip-red    { color: #dc2626; background: rgb(239 68 68 / .10); }
+    html[data-theme='light'] .chip-red    { color: #b91c1c; background: rgb(239 68 68 / .10); }
 
     /* NEW 丝带角标：放在 overflow-hidden 且 position:relative 的容器内 */
     .ribbon-new {
         position: absolute; top: 12px; right: -34px; z-index: 10;
         width: 120px; padding: 3px 0; transform: rotate(45deg);
         text-align: center; font-size: 10px; font-weight: 900; letter-spacing: .14em; color: #fff;
-        background: linear-gradient(90deg, #ff77b7, #f4509c 50%, #a855f7);
+        background: linear-gradient(90deg, #db2777, #be185d 50%, #9333ea);
         box-shadow: 0 2px 10px rgb(236 72 153 / .65);
     }
 
@@ -219,7 +219,7 @@ html[data-theme='light'] .sakura-petal { opacity: 0.7; }
     }
     .btn-primary {
         color: #fff;
-        background: linear-gradient(135deg, #ff77b7, #f4509c 50%, #a855f7);
+        background: linear-gradient(135deg, #db2777, #be185d 50%, #9333ea);
         box-shadow: 0 8px 20px -8px rgb(236 72 153 / .7);
     }
     .btn-primary:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
@@ -289,7 +289,7 @@ html[data-theme='light'] .sakura-petal { opacity: 0.7; }
     .day-sticker:hover { transform: rotate(0deg) translateY(-2px); color: rgb(var(--g-50)); border-color: rgb(255 119 183 / .6); }
     .day-sticker.is-active {
         color: #fff; border-style: solid; border-color: rgb(255 255 255 / .6);
-        background: linear-gradient(135deg, #ff77b7, #a855f7);
+        background: linear-gradient(135deg, #db2777, #be185d 50%, #9333ea);
         box-shadow: 0 8px 18px -6px rgb(236 72 153 / .7);
         transform: rotate(0deg) scale(1.06);
     }
@@ -337,23 +337,32 @@ html[data-theme='light'] .sakura-petal { opacity: 0.7; }
 @keyframes skeleton-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @keyframes mascot-bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-6px) rotate(2deg); } }
 
-/* ================= 亮色兜底：常见浅色文字类在樱花白下加深，保证对比度 ================= */
+/* ================= 亮色兜底：彩色文字在樱花白下加深（目标 WCAG AA，正文 ≥ 4.5:1） ================= */
 html[data-theme='light'] .text-pink-200,
 html[data-theme='light'] .text-pink-300,
-html[data-theme='light'] .text-pink-400 { color: #db2777; }
+html[data-theme='light'] .text-pink-400,
+html[data-theme='light'] .text-pink-500,
+html[data-theme='light'] .text-pink-600 { color: #be185d; }
 html[data-theme='light'] .text-blue-300,
-html[data-theme='light'] .text-blue-400 { color: #2563eb; }
+html[data-theme='light'] .text-blue-400,
+html[data-theme='light'] .text-blue-500 { color: #1d4ed8; }
 html[data-theme='light'] .text-green-300,
 html[data-theme='light'] .text-green-400,
 html[data-theme='light'] .text-emerald-300,
 html[data-theme='light'] .text-emerald-400 { color: #047857; }
 html[data-theme='light'] .text-red-300,
-html[data-theme='light'] .text-red-400 { color: #dc2626; }
+html[data-theme='light'] .text-red-400,
+html[data-theme='light'] .text-red-500 { color: #b91c1c; }
 html[data-theme='light'] .text-amber-300,
 html[data-theme='light'] .text-yellow-300,
-html[data-theme='light'] .text-yellow-400 { color: #b45309; }
+html[data-theme='light'] .text-yellow-400 { color: #92400e; }
 html[data-theme='light'] .text-purple-300,
-html[data-theme='light'] .text-violet-300 { color: #6d28d9; }
+html[data-theme='light'] .text-purple-400,
+html[data-theme='light'] .text-violet-300,
+html[data-theme='light'] .text-violet-400 { color: #6d28d9; }
+
+/* 焦点环：浅底上 #ff77b7 太淡（< 3:1） */
+html[data-theme='light'] :focus-visible { outline-color: #db2777; }
 
 @media (prefers-reduced-motion: reduce) {
     .sakura-layer { display: none; }

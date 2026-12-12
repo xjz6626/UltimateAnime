@@ -193,7 +193,7 @@ onUnmounted(() => {
 .nav-item.active {
   color: #fff;
   font-weight: 700;
-  background: linear-gradient(135deg, rgba(255, 119, 183, 0.95), rgba(168, 85, 247, 0.9));
+  background: linear-gradient(135deg, #db2777, #be185d 50%, #9333ea);
   box-shadow: 0 0 0 1px rgba(255, 200, 227, 0.35), 0 10px 24px -8px rgba(236, 72, 153, 0.7);
 }
 .nav-item.active::after {

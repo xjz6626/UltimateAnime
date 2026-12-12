@@ -17,6 +17,7 @@
 |---|---|---|
 | 应用图标源文件 | `build/appicon.svg` | 唯一源；改图标只改这里 |
 | 应用图标 | `build/appicon.png`（1024）、`build/windows/icon.ico`（16–256） | 由 `scripts/gen-icons.cjs` 生成，用法见脚本开头 |
+| 网页 favicon | `frontend/public/favicon.svg`、`favicon.ico`、`apple-touch-icon.png` | 网页模式标签页 / 手机主屏，同样由 `scripts/gen-icons.cjs` 生成 |
 | Logo 标记 | `frontend/src/assets/logo-mark.svg` | 侧栏 / 顶栏的 `.logo-badge` 内，白色樱花 + 花心播放键 |
 | 加载樱花 | `frontend/src/assets/sakura.svg` | `.sakura-spinner` |
 | 看板猫 | `frontend/src/assets/mascot.svg` | `.mascot` / `.mascot-sm`，只用于空状态 |
@@ -31,7 +32,7 @@
 |---|---|---|---|
 | 主文字 | `text-gray-50` | `#f8f5ff` | `#1b1631` |
 | 次要文字 | `text-gray-400` | `#a596cf` | `#6f5f87` |
-| 占位 / 弱提示 | `text-gray-500` | `#8172ad` | `#8a7a9e` |
+| 占位 / 弱提示 | `text-gray-500` | `#8172ad` | `#76678e` |
 | 边框 | `border-gray-700/60` | `#40366a` | `#ecdff0` |
 | 卡片底 | `bg-gray-800` | `#2b2449` | `#ffffff` |
 | 弹窗底 | `bg-gray-900` | `#1b1631` | `#fcf5fa` |
@@ -47,9 +48,9 @@
 | `sakura-400` | `#ff77b7` | 焦点环、hover 边框 |
 | `sakura-500` | `#f4509c` | 渐变中段 |
 | 紫 | `#a855f7` | 渐变末端 |
-| `--accent-text` | 夜空 `#ff9fcd` / 樱花白 `#db2777` | 图标强调色、`.btn-outline` 文字 |
+| `--accent-text` | 夜空 `#ff9fcd` / 樱花白 `#be185d` | 图标强调色、`.btn-outline` 文字 |
 
-**主渐变**：`linear-gradient(135deg, #ff77b7, #f4509c 50%, #a855f7)`，用于主按钮、导航选中、Logo 徽章、NEW 丝带。新代码直接用 `.btn-primary`，不要再写 `bg-gradient-to-r from-pink-500 to-purple-500`。
+**主渐变（承载白字）**：`linear-gradient(135deg, #db2777, #be185d 50%, #9333ea)`，用于主按钮、导航选中、星期贴纸、NEW 丝带，两套主题通用，白字 ≥ 4.6:1。**装饰渐变**：`#ff77b7 → #f4509c → #a855f7`，只用于不放文字的 Logo 徽章和应用图标。新代码直接用 `.btn-primary`，不要再写 `bg-gradient-to-r from-pink-500 to-purple-500`。
 
 ### 3.3 语义色（胶囊 `chip-*`）
 
@@ -63,7 +64,21 @@
 | `chip-red` | 错误 / 危险 |
 | `chip-muted` | 日期等次要信息 |
 
-亮色主题下 `chip-*` 和常见浅色文字类（`text-pink-300` 等）已在 `style.css` 末尾自动加深，保证对比度。
+### 3.4 浅色主题对比度（WCAG AA）
+
+目标：正文 ≥ 4.5:1，图标 / 焦点环等非文字 ≥ 3:1。以页面底 `#f7eef6` 计：
+
+| 元素 | 颜色 | 对比度 |
+|---|---|---|
+| 次要文字 `gray-400` | `#6f5f87` | 5.06 |
+| 弱提示 `gray-500` | `#76678e` | 4.51 |
+| 强调文字 / 粉色文字 | `#be185d` | 5.32 |
+| 红 / 琥珀 / 蓝 / 绿 / 紫 | `#b91c1c` / `#92400e` / `#1d4ed8` / `#047857` / `#6d28d9` | 4.8 ~ 6.3 |
+| 主按钮白字（加深渐变 `#db2777 → #be185d → #9333ea`） | 白 | ≥ 4.6 |
+
+- `style.css` 末尾的「亮色兜底」会把 `text-pink-*`、`text-red-*` 等常见彩色文字类在浅色主题下自动加深；新增彩色文字类时记得补进去。
+- `gray-600` 及更浅的色阶（< 3:1）**只能用于边框和装饰**，不能用于文字。
+- 白字彩色底在两套主题下都用加深渐变，夜空主题同样达标；不要再把白字放在 `#ff77b7` 这类浅粉上（约 2.5:1）。
 
 ## 4. 字体与排版
 
