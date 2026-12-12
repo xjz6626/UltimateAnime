@@ -137,11 +137,11 @@ test('settings fieldset and save stay disabled until a successful config load', 
   });
   try {
     assert.equal(view.find(el => el.type === 'fieldset').props.disabled, true);
-    assert.equal(view.button('💾 保存配置').props.disabled, true);
-    await view.button('💾 保存配置').props.onClick(); assert.equal(saves, 0);
+    assert.equal(view.button('保存配置').props.disabled, true);
+    await view.button('保存配置').props.onClick(); assert.equal(saves, 0);
     config.resolve({ global_settings: { pikpak_users: ['saved'] }, local_storage: {}, danmaku: {}, player: {} }); await view.flush();
     assert.equal(view.find(el => el.type === 'fieldset').props.disabled, false);
-    assert.equal(view.button('💾 保存配置').props.disabled, false);
+    assert.equal(view.button('保存配置').props.disabled, false);
     assert.match(view.text(), /B 站弹幕请求直接连接/);
     assert.deepEqual(view.errors, []); assert.deepEqual(view.warnings, []);
   } finally { view.dispose(); }
@@ -206,11 +206,14 @@ test('discovery follow card and detail share the same in-flight subject guard', 
   });
   try {
     await openCard(view, 'list-1'); await view.flush();
-    const follow = view.button('🤍 追番').props.onClick({ stopPropagation() {} }); await view.flush();
-    assert.equal(view.button('追番').props.disabled, true);
-    await view.button('追番').props.onClick(); assert.equal(calls, 1);
+    const follow = view.button('追番').props.onClick({ stopPropagation() {} }); await view.flush();
+    // 卡片按钮与详情按钮文案都是「追番」（图标是 SVG，不算文本）；详情弹窗在卡片之后，取最后一个即详情按钮
+    const labeled = (label) => { const out = []; const walk = (el) => { if (el.type === 'button' && view.text(el).trim() === label) out.push(el); el.children.forEach(walk); }; walk(view.root); return out; };
+    const detailFollow = () => labeled('追番').at(-1);
+    assert.equal(detailFollow().props.disabled, true);
+    await detailFollow().props.onClick(); assert.equal(calls, 1);
     followed = true; mutation.resolve('Success'); await follow; await view.flush();
-    assert.ok(view.button('取消追番（保留记录）')); assert.ok(view.button('❤️ 已追番'));
+    assert.ok(view.button('取消追番（保留记录）')); assert.ok(view.button('已追番'));
     assert.deepEqual(view.errors, []);
   } finally { view.dispose(); }
 });

@@ -1,6 +1,6 @@
 <template>
   <div class="p-4 sm:p-6">
-    <h1 class="page-title mb-4 text-gray-50">✨ <span class="text-anime-gradient">当季新番</span></h1>
+    <h1 class="page-title mb-4 text-gray-50"><UaIcon name="sparkles" /> <span class="text-anime-gradient">当季新番</span></h1>
     
     <div v-if="loading" class="text-gray-300">
       <p class="flex items-center gap-2"><span class="sakura-spinner sakura-spinner-sm" aria-hidden="true"></span>正在加载新番列表...</p>
@@ -42,7 +42,7 @@
               <div class="relative h-28 w-20 shrink-0 overflow-hidden rounded-xl bg-gray-700">
                  <img v-if="item.images" :src="proxyImg(item.images.common || item.images.medium)" @error="onImgError($event, item.images.common || item.images.medium)" referrerpolicy="no-referrer" class="w-full h-full object-cover group-hover:scale-110 transition duration-300" loading="lazy" />
                  <div class="absolute right-1 top-1 rounded-full bg-gradient-to-r from-pink-600 to-violet-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-glow" v-if="item.rating && item.rating.score >= 8">
-                   ★ {{ item.rating.score }}
+                   <UaIcon name="star" class="h-3 w-3" /> {{ item.rating.score }}
                  </div>
               </div>
               <div class="flex min-w-0 flex-1 flex-col justify-between gap-2 py-1">
@@ -67,8 +67,8 @@
                     class="min-h-[44px] w-full py-1.5 text-sm sm:min-h-0 sm:text-xs"
                     :class="item.is_collected ? 'btn-soft enabled:hover:border-red-400/60 enabled:hover:bg-red-500/10 enabled:hover:text-red-500' : 'btn-primary'"
                   >
-                    <span v-if="item.is_collected">❤️ 已追番</span>
-                    <span v-else>🤍 追番</span>
+                    <span v-if="item.is_collected" class="inline-flex items-center gap-1"><UaIcon name="heart-fill" /> 已追番</span>
+                    <span v-else class="inline-flex items-center gap-1"><UaIcon name="heart" /> 追番</span>
                   </button>
                 </div>
               </div>
@@ -87,7 +87,7 @@
       <div class="ua-panel text-gray-50 h-[100dvh] w-full overflow-y-auto overscroll-contain sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-3xl sm:border" @click.stop>
         <header class="sticky top-0 z-20 flex min-h-[60px] items-center justify-between border-b border-pink-400/20 bg-gray-900 px-4">
           <h2 class="font-bold text-gray-50">番剧详情</h2>
-          <button @click="closeDetail()" aria-label="关闭详情" class="btn-soft h-11 w-11 shrink-0 rounded-full">✕</button>
+          <button @click="closeDetail()" aria-label="关闭详情" class="btn-icon"><UaIcon name="close" /></button>
         </header>
         <div v-if="detailLoading" class="p-10 text-center text-gray-400">
           <div class="sakura-spinner mb-4" aria-hidden="true"></div>
@@ -136,7 +136,7 @@
               </div>
 
               <button @click="toggleFollow" :disabled="followBusy.has(detailData.subject.id)" class="mb-4 mr-3 min-h-[44px] px-4 text-sm" :class="detailData.is_followed ? 'btn-soft' : 'btn-primary'">{{ detailData.is_followed ? '取消追番（保留记录）' : '追番' }}</button>
-              <button @click="chooseDanmakuSource" class="btn-outline mb-4 min-h-[44px] px-4 text-sm">💬 选择／更换 B 站弹幕</button>
+              <button @click="chooseDanmakuSource" class="btn-outline mb-4 min-h-[44px] px-4 text-sm"><UaIcon name="message" /> 选择／更换 B 站弹幕</button>
 
               <!-- 剧集列表预览 -->
               <div>
@@ -156,7 +156,7 @@
                     <!-- 磁力链接指示器 -->
                     <div v-if="detailData.episode_magnets && detailData.episode_magnets[ep.sort]" 
                          class="absolute top-0.5 right-0.5 w-1.5 h-1.5 bg-blue-400 rounded-full shadow-sm"></div>
-                    <span v-if="watched(ep)" aria-label="已观看" class="absolute left-1 top-0 text-xs">✓</span>
+                    <span v-if="watched(ep)" aria-label="已观看" class="absolute left-1 top-0 text-xs"><UaIcon name="check" class="h-3 w-3" /></span>
                     <span v-if="downloaded(ep)" aria-label="已下载" class="absolute bottom-0 right-1 text-xs">↓</span>
                   </button>
                   <button @click="episodeAction = ep" :aria-label="`第 ${ep.sort} 集操作`" class="btn-soft px-1">⋯</button>
@@ -190,7 +190,7 @@
               @click="searchMagnetList" 
               class="btn-primary min-h-[44px] px-6 py-2"
             >
-              {{ magnetSearching ? '重新搜索' : '🔍 搜索' }}
+              <UaIcon name="search" /> {{ magnetSearching ? '重新搜索' : '搜索' }}
             </button>
           </div>
         </div>
@@ -221,9 +221,9 @@
                   <h3 class="mb-2 break-words font-medium text-gray-50">{{ item.title }}</h3>
                   <p v-if="item.match_warning" class="mb-2 text-sm text-amber-300">{{ item.match_warning }}</p>
                   <div class="flex flex-wrap gap-2">
-                    <span class="chip chip-blue">📦 {{ item.size }}</span>
-                    <span class="chip chip-violet whitespace-normal break-all">👤 {{ item.source }}</span>
-                    <span class="chip chip-muted">📅 {{ item.publish_date }}</span>
+                    <span class="chip chip-blue"><UaIcon name="package" /> {{ item.size }}</span>
+                    <span class="chip chip-violet whitespace-normal break-all"><UaIcon name="user" /> {{ item.source }}</span>
+                    <span class="chip chip-muted"><UaIcon name="calendar" /> {{ item.publish_date }}</span>
                   </div>
                 </div>
                 <button class="btn-primary min-h-[44px] shrink-0 self-end px-4 py-2 text-sm sm:ml-4 sm:self-auto">
@@ -240,7 +240,7 @@
       <div class="ua-panel mobile-action-sheet w-full rounded-t-2xl border-t p-4 text-left">
         <div class="mb-4 flex items-center justify-between gap-3">
           <h3 class="min-w-0 truncate text-lg font-bold text-gray-50">第 {{ episodeAction.sort }} 集 {{ episodeAction.name_cn || episodeAction.name }}</h3>
-          <button @click="episodeAction = null" aria-label="关闭剧集操作" class="btn-soft h-11 w-11 shrink-0 rounded-full text-xl">✕</button>
+          <button @click="episodeAction = null" aria-label="关闭剧集操作" class="btn-icon"><UaIcon name="close" /></button>
         </div>
         <p v-if="!available(episodeAction)" class="mb-3 rounded-xl bg-gray-800 p-3 text-center text-gray-100">暂无已播信息，可手动搜索资源</p>
         <div class="space-y-3">
@@ -256,6 +256,7 @@
 </template>
 
 <script setup>
+import UaIcon from '../components/UaIcon.vue'
 import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue';
 import { GetBangumiCalendar, GetLocalFollows, EventsOn, isWebMode } from '../api.js';
 import { proxyImg } from '../utils/image.js';

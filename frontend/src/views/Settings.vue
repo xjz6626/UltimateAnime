@@ -1,14 +1,14 @@
 <template>
   <div class="p-6 text-gray-50">
-    <h1 class="page-title mb-6">⚙️ <span class="text-anime-gradient">系统设置</span></h1>
+    <h1 class="page-title mb-6"><UaIcon name="settings" /> <span class="text-anime-gradient">系统设置</span></h1>
     <p v-if="loadError" role="alert" class="mb-4 text-red-500">{{ loadError }} <button @click="loadConfig" class="btn-soft ml-2 min-h-[44px] px-3 py-1 text-sm">重试</button></p>
     
     <p v-if="loading" role="status" class="mb-4 text-gray-400">正在读取配置…</p>
     <fieldset :disabled="loading || !loaded || saving" :aria-busy="loading || saving" class="space-y-6 max-w-2xl min-w-0">
       <!-- PikPak 设置 -->
       <div class="ua-card p-6">
-        <h2 class="text-lg font-semibold mb-4 text-pink-500 flex items-center">
-          <span class="mr-2">☁️</span> PikPak 账号
+        <h2 class="section-title">
+          <UaIcon name="cloud" /> PikPak 账号
         </h2>
         <div class="space-y-4">
           <div>
@@ -21,7 +21,7 @@
                 v-if="user"
                 @click="toggleBlockStatus(user)" 
                 class="rounded-xl border px-3 py-2.5 text-sm font-bold whitespace-nowrap transition"
-                :class="isBlocked(user) ? 'border-red-600 bg-red-600 text-white hover:bg-red-700' : 'chip-green hover:brightness-110'"
+                :class="isBlocked(user) ? 'border-rose-600 bg-rose-600 text-white hover:brightness-110' : 'chip-green hover:brightness-110'"
                 :title="blockedAccounts[user] === '已停用' ? '点击启用；额度状态仍单独保留' : '点击停用，已有传输可继续'"
               >
                 {{ blockedAccounts[user] || '可用' }}
@@ -36,10 +36,10 @@
                 title="清空该账号的云盘空间"
               >
                 <span v-if="clearingAccounts[user]" class="sakura-spinner sakura-spinner-sm" aria-hidden="true"></span>
-                <span v-else>🗑️ 清空</span>
+                <span v-else class="inline-flex items-center gap-1"><UaIcon name="trash" /> 清空</span>
               </button>
 
-              <button @click="removeUser(index)" class="chip-red h-[42px] rounded-xl border px-3 transition hover:brightness-110">🗑️</button>
+              <button @click="removeUser(index)" aria-label="删除账号" title="删除账号" class="chip-red h-[42px] rounded-xl border px-3 transition hover:brightness-110"><UaIcon name="trash" /></button>
             </div>
             <button @click="addUser" class="btn-outline mt-2 min-h-[44px] px-3 text-sm">
               <span class="mr-1">+</span> 添加账号
@@ -59,7 +59,7 @@
 
       <!-- 磁力选择方式 -->
       <div class="ua-card p-6">
-        <h2 class="text-lg font-semibold mb-4 text-pink-500">🧲 磁力选择</h2>
+        <h2 class="section-title"><UaIcon name="magnet" /> 磁力选择</h2>
         <label class="flex items-center justify-between gap-4 cursor-pointer">
           <span>
             <span class="block font-medium">自动优选并下载</span>
@@ -71,7 +71,7 @@
       </div>
 
       <div class="ua-card p-6">
-        <h2 class="text-lg font-semibold mb-4 text-pink-500">💬 B 站弹幕</h2>
+        <h2 class="section-title"><UaIcon name="message" /> B 站弹幕</h2>
         <label class="flex items-center justify-between gap-4 cursor-pointer">
           <span>
             <span class="block font-medium">下载并播放 B 站弹幕</span>
@@ -94,8 +94,8 @@
 
       <!-- 播放器设置 -->
       <div class="ua-card p-6">
-        <h2 class="text-lg font-semibold mb-4 text-blue-500 flex items-center">
-          <span class="mr-2">🎬</span> 播放器设置 (MPV)
+        <h2 class="section-title">
+          <UaIcon name="tv" /> 播放器设置 (MPV)
         </h2>
         <div class="space-y-4">
            <div>
@@ -119,8 +119,8 @@
 
       <!-- 其他设置 -->
       <div class="ua-card p-6">
-        <h2 class="text-lg font-semibold mb-4 text-gray-400 flex items-center">
-          <span class="mr-2">🛠️</span> 高级设置
+        <h2 class="section-title">
+          <UaIcon name="code" /> 高级设置
         </h2>
         <div class="space-y-4">
            <div>
@@ -142,7 +142,7 @@
       </div>
 
       <div class="ua-card p-6">
-        <h2 class="text-lg font-semibold mb-3 text-blue-400">🌐 远端网页</h2>
+        <h2 class="section-title"><UaIcon name="globe" /> 远端网页</h2>
         <p class="text-sm text-gray-300 mb-3">桌面应用运行时，可在本机打开 <a href="http://127.0.0.1:54322" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">http://127.0.0.1:54322</a>。</p>
         <p class="text-sm text-gray-300 mb-2">要通过 Tailscale 从其他电脑访问，请先连接 Tailscale，并在家中电脑运行：</p>
         <code class="block rounded-xl border border-gray-700 bg-gray-950 px-3 py-2 text-sm text-[rgb(var(--accent-text))] select-all">tailscale ip -4</code>
@@ -153,7 +153,7 @@
       <div class="flex justify-end pt-4">
         <button @click="saveConfig" :disabled="saving || loading || !loaded || !!loadError" class="btn-primary px-6 py-3">
           <span v-if="saving" class="sakura-spinner sakura-spinner-sm mr-2" aria-hidden="true"></span>
-          {{ saving ? '保存中...' : '💾 保存配置' }}
+          <UaIcon v-if="!saving" name="save" /> {{ saving ? '保存中...' : '保存配置' }}
         </button>
       </div>
     </fieldset>
@@ -161,6 +161,7 @@
 </template>
 
 <script setup>
+import UaIcon from '../components/UaIcon.vue'
 import { ref, onMounted, onUnmounted } from 'vue';
 import { GetBlockedAccounts, SetAccountBlockStatus, ClearPikPakStorage, CleanPastSeasonVideos } from '../api';
 import BilibiliLogin from '../components/BilibiliLogin.vue';
@@ -246,7 +247,7 @@ const clearStorageForUser = async (username) => {
     return;
   }
   
-  if (!confirm(`⚠️ 确定要清空账号 ${username} 的云盘吗？\n\n此操作将永久删除该账号的所有文件，无法恢复！`)) {
+  if (!confirm(`确定要清空账号 ${username} 的云盘吗？\n\n此操作将永久删除该账号的所有文件，无法恢复！`)) {
     return;
   }
   
@@ -254,9 +255,9 @@ const clearStorageForUser = async (username) => {
   try {
     const res = await ClearPikPakStorage(username);
     if (res === "Started") {
-      alert(`✅ 账号 ${username} 的清空任务已启动！\n\n请在日志页面查看清理进度。`);
+      alert(`账号 ${username} 的清空任务已启动！\n\n请在日志页面查看清理进度。`);
     } else if (res.startsWith("Error:")) {
-      alert("❌ " + res);
+      alert("操作失败：" + res);
     }
   } catch (err) {
     alert("操作失败: " + err);
@@ -282,7 +283,7 @@ const saveConfig = async () => {
   }
 };
 const clearStorage = async () => {
-  if (!confirm("⚠️ 确定要清空云盘吗？\n\n此操作将永久删除当前账号的所有文件，无法恢复！")) {
+  if (!confirm("确定要清空云盘吗？\n\n此操作将永久删除当前账号的所有文件，无法恢复！")) {
     return;
   }
   
@@ -290,9 +291,9 @@ const clearStorage = async () => {
   try {
     const res = await ClearPikPakStorage();
     if (res === "Started") {
-      alert("✅ 清空任务已启动！\n\n请在日志页面查看清理进度。");
+      alert("清空任务已启动！\n\n请在日志页面查看清理进度。");
     } else if (res.startsWith("Error:")) {
-      alert("❌ " + res);
+      alert("操作失败：" + res);
     }
   } catch (err) {
     alert("操作失败: " + err);

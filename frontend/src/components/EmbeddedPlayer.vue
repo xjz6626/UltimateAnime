@@ -1,11 +1,11 @@
 <template>
   <section v-if="title" class="fixed inset-0 z-50 bg-black text-white" aria-label="内嵌播放器">
     <!-- Match playerToolbarHeight on the native video surface. -->
-    <header class="flex h-14 items-center gap-3 border-b border-pink-400/30 bg-[#1b1631] px-4">
-      <button type="button" :disabled="stopping" class="shrink-0 rounded-full bg-gradient-to-r from-pink-500 to-purple-500 px-4 py-1.5 text-white shadow hover:brightness-110 disabled:opacity-50" @click="stop">返回</button>
+    <header class="flex h-14 items-center gap-3 border-b border-pink-400/30 bg-[#17122c] px-4">
+      <button type="button" :disabled="stopping" class="shrink-0 btn-primary rounded-full px-4 py-1.5 disabled:opacity-50" @click="stop">返回</button>
       <h1 :title="title" class="min-w-0 flex-1 truncate font-medium text-white">{{ title }}</h1>
       <p v-if="error" role="alert" class="truncate text-sm text-red-300">{{ error }}</p>
-      <button type="button" class="shrink-0 rounded-full bg-gradient-to-r from-pink-500 to-purple-500 px-4 py-1.5 text-white shadow hover:brightness-110" title="按 Esc 退出全屏" @click="fullscreen">全屏</button>
+      <button type="button" class="shrink-0 btn-primary rounded-full px-4 py-1.5" title="按 Esc 退出全屏" @click="fullscreen">全屏</button>
     </header>
   </section>
 </template>

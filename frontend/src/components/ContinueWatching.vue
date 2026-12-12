@@ -1,6 +1,6 @@
 <template>
   <section v-if="items.length || error || loadError" class="mb-6" aria-label="继续观看">
-    <h2 class="mb-3 flex flex-wrap items-center gap-2 text-lg font-bold text-gray-50"><span class="text-pink-400" aria-hidden="true">🎬</span> 继续观看 <span v-if="isWebMode()" class="text-sm font-normal text-gray-400">家中电脑的观看进度</span></h2>
+    <h2 class="mb-3 flex flex-wrap items-center gap-2 text-lg font-bold text-gray-50"><UaIcon name="film" class="text-pink-400" /> 继续观看 <span v-if="isWebMode()" class="text-sm font-normal text-gray-400">家中电脑的观看进度</span></h2>
     <p v-if="error || loadError" role="alert" class="mb-3 text-red-300">{{ error || loadError }} <button @click="refresh" class="underline">刷新</button></p>
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <article v-for="item in items" :key="item.subject_id" class="ua-card p-4">
@@ -20,6 +20,7 @@
   </section>
 </template>
 <script setup>
+import UaIcon from './UaIcon.vue'
 import { isWebMode } from '../api.js';
 import { useContinueWatching } from '../composables/useContinueWatching.js';
 const { items, error, loadError, busy, refresh, play, restart, hide } = useContinueWatching();

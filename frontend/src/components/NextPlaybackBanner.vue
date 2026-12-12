@@ -1,6 +1,6 @@
 <template>
   <aside v-if="pending || error" class="sticky top-0 z-40 flex flex-wrap items-center gap-3 border-b border-pink-400/40 bg-gradient-to-r from-pink-500/25 via-purple-500/20 to-indigo-500/25 p-4 text-gray-50 backdrop-blur-md" aria-live="polite">
-    <span aria-hidden="true" class="text-xl text-pink-400">♪</span>
+    <UaIcon name="music" class="h-6 w-6 text-pink-400" />
     <span v-if="pending" class="font-medium">{{ remaining }} 秒后播放第 {{ pending.ep_sort }} 集</span>
     <span v-if="error" role="alert" class="text-red-500">{{ error }}</span>
     <div class="ml-auto flex gap-2">
@@ -10,6 +10,7 @@
   </aside>
 </template>
 <script setup>
+import UaIcon from './UaIcon.vue'
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { EventsOn, GetNextPlayback, CancelNextPlayback } from '../api.js';
 const pending = ref(null), error = ref(''), busy = ref(false), now = ref(Date.now());

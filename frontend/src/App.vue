@@ -11,7 +11,7 @@
       <div class="px-5 pt-6 pb-5 border-b border-gray-700/40">
         <div class="flex items-center gap-3">
           <div class="logo-badge relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl">
-            <span class="text-lg font-black text-white drop-shadow">U</span>
+            <img src="./assets/logo-mark.svg" alt="" class="h-8 w-8 drop-shadow" draggable="false" />
             <span class="absolute -right-1 -top-1 text-xs text-yellow-300 animate-pulse" aria-hidden="true">✦</span>
           </div>
           <div class="min-w-0 text-left">
@@ -23,25 +23,25 @@
 
       <nav class="flex-1 space-y-1.5 overflow-y-auto p-4 text-left">
         <router-link to="/" class="nav-item group" active-class="active">
-          <span class="nav-icon">🌸</span><span class="font-medium">我的追番</span>
+          <UaIcon name="sakura" class="nav-icon" /><span class="font-medium">我的追番</span>
         </router-link>
         <router-link to="/discovery" class="nav-item group" active-class="active">
-          <span class="nav-icon">✨</span><span class="font-medium">当季新番</span>
+          <UaIcon name="sparkles" class="nav-icon" /><span class="font-medium">当季新番</span>
         </router-link>
         <router-link to="/downloads" class="nav-item group" active-class="active">
-          <span class="nav-icon">🚀</span><span class="font-medium">下载任务</span>
+          <UaIcon name="download" class="nav-icon" /><span class="font-medium">下载任务</span>
         </router-link>
         <router-link v-if="!isWebMode()" to="/settings" class="nav-item group" active-class="active">
-          <span class="nav-icon">🎀</span><span class="font-medium">系统设置</span>
+          <UaIcon name="settings" class="nav-icon" /><span class="font-medium">系统设置</span>
         </router-link>
         <router-link to="/logs" class="nav-item group" active-class="active">
-          <span class="nav-icon">📖</span><span class="font-medium">运行日志</span>
+          <UaIcon name="book" class="nav-icon" /><span class="font-medium">运行日志</span>
         </router-link>
       </nav>
 
       <div class="space-y-2.5 p-4">
         <button type="button" class="theme-toggle" :aria-label="isLight ? '切换到夜空主题' : '切换到樱花白主题'" @click="toggleTheme">
-          <span aria-hidden="true" class="text-base">{{ isLight ? '🌙' : '☀️' }}</span>
+          <UaIcon :name="isLight ? 'moon' : 'sun'" class="h-4 w-4" />
           <span>{{ isLight ? '切换夜空模式' : '切换樱花白模式' }}</span>
         </button>
         <div class="flex items-center gap-3 rounded-2xl border border-gray-700/50 bg-gray-800/50 px-3.5 py-3 text-left">
@@ -56,7 +56,7 @@
 
     <header v-if="isWebMode()" class="mobile-header flex shrink-0 items-center justify-between gap-3 border-b border-gray-700/40 bg-gray-950/70 px-4 py-3 backdrop-blur-md lg:hidden">
       <div class="flex min-w-0 items-center gap-2.5">
-        <div class="logo-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-black text-white">U</div>
+        <div class="logo-badge flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"><img src="./assets/logo-mark.svg" alt="" class="h-6 w-6 drop-shadow" draggable="false" /></div>
         <span class="text-anime-gradient truncate font-extrabold">Ultimate Anime</span>
       </div>
       <div class="flex shrink-0 items-center gap-1">
@@ -64,7 +64,7 @@
           <span aria-hidden="true">●</span> {{ connected ? '已连接' : '下载时连接' }}
         </span>
         <button type="button" class="flex h-11 w-11 items-center justify-center rounded-full text-lg" :aria-label="isLight ? '切换到夜空主题' : '切换到樱花白主题'" @click="toggleTheme">
-          <span aria-hidden="true">{{ isLight ? '🌙' : '☀️' }}</span>
+          <UaIcon :name="isLight ? 'moon' : 'sun'" class="h-5 w-5" />
         </button>
       </div>
     </header>
@@ -81,16 +81,16 @@
 
     <nav v-if="isWebMode()" class="mobile-nav grid shrink-0 grid-cols-4 border-t border-gray-700/40 bg-gray-950/80 backdrop-blur-md lg:hidden" aria-label="主导航">
       <router-link to="/" class="mobile-nav-item" active-class="active">
-        <span aria-hidden="true" class="text-xl">🌸</span><span>追番</span>
+        <UaIcon name="sakura" class="h-6 w-6" /><span>追番</span>
       </router-link>
       <router-link to="/discovery" class="mobile-nav-item" active-class="active">
-        <span aria-hidden="true" class="text-xl">✨</span><span>新番</span>
+        <UaIcon name="sparkles" class="h-6 w-6" /><span>新番</span>
       </router-link>
       <router-link to="/downloads" class="mobile-nav-item" active-class="active">
-        <span aria-hidden="true" class="text-xl">🚀</span><span>任务</span>
+        <UaIcon name="download" class="h-6 w-6" /><span>任务</span>
       </router-link>
       <router-link to="/logs" class="mobile-nav-item" active-class="active">
-        <span aria-hidden="true" class="text-xl">📖</span><span>日志</span>
+        <UaIcon name="book" class="h-6 w-6" /><span>日志</span>
       </router-link>
     </nav>
   </div>
@@ -103,6 +103,7 @@ import { useTheme } from './composables/useTheme.js'
 import DanmakuPicker from './components/DanmakuPicker.vue'
 import NextPlaybackBanner from './components/NextPlaybackBanner.vue'
 import EmbeddedPlayer from './components/EmbeddedPlayer.vue'
+import UaIcon from './components/UaIcon.vue'
 
 const pikpakStatus = ref("未登录")
 const playerActive = ref(false)
@@ -179,7 +180,8 @@ onUnmounted(() => {
 }
 .nav-icon {
   margin-right: 12px;
-  font-size: 1.15rem;
+  width: 1.25rem;
+  height: 1.25rem;
   transition: transform .25s cubic-bezier(.34, 1.56, .64, 1);
 }
 .nav-item:hover {

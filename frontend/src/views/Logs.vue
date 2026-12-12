@@ -1,8 +1,8 @@
 <template>
   <div class="flex h-full min-h-0 flex-col p-4 text-gray-50 sm:p-6">
-    <h1 class="page-title mb-4">📖 系统日志</h1>
+    <h1 class="page-title mb-4"><UaIcon name="book" /> <span class="text-anime-gradient">运行日志</span></h1>
 
-    <div class="min-h-0 flex-1 overflow-y-auto rounded-3xl border border-pink-400/30 bg-gray-950/80 p-3 text-left font-mono text-xs shadow-inner sm:p-5 sm:text-sm" ref="logContainer" @scroll="onScroll">
+    <div class="min-h-0 flex-1 overflow-y-auto rounded-[1.25rem] border border-gray-700/60 bg-gray-950/80 p-3 text-left font-mono text-xs shadow-inner sm:p-5 sm:text-sm" ref="logContainer" @scroll="onScroll">
       <div v-if="logs.length === 0" class="empty-state mt-6"><span class="mascot-sm" aria-hidden="true"></span><p>暂无日志...</p></div>
       <div v-for="(log, index) in logs" :key="index" class="mb-1 flex flex-wrap items-center gap-x-2 rounded-lg px-2 py-0.5 hover:bg-pink-500/10">
         <span class="text-gray-500">[{{ log.time }}]</span>
@@ -18,6 +18,7 @@
 </template>
 
 <script setup>
+import UaIcon from '../components/UaIcon.vue'
 import { ref, onMounted, onUnmounted, nextTick } from 'vue';
 import { EventsOn, GetLogs } from '../api';
 import { MAX_LOGS, mergeLogHistory } from '../utils/logs.js';

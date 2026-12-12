@@ -1,7 +1,7 @@
 <template>
   <div class="p-4 sm:p-6">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h1 class="page-title">🌸 我的追番 {{ isWebMode() ? '(家中电脑)' : '(本地)' }}</h1>
+      <h1 class="page-title"><UaIcon name="sakura" /> <span class="text-anime-gradient">我的追番</span> {{ isWebMode() ? '(家中电脑)' : '(本地)' }}</h1>
       <button v-if="collection.length" type="button" @click="toggleFinishedFilter" :aria-pressed="hideFinished"
               class="btn-outline min-h-[44px] px-3 py-1.5 text-sm">
         {{ hideFinished ? '显示完结' : '隐藏完结' }}<span v-if="finishedCount"> ({{ finishedCount }})</span>
@@ -56,7 +56,7 @@
       <div class="ua-panel text-gray-50 h-[100dvh] w-full overflow-y-auto overscroll-contain sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-3xl sm:border" @click.stop>
         <header class="sticky top-0 z-20 flex min-h-[60px] items-center justify-between border-b border-pink-400/20 bg-gray-900 px-4">
           <h2 class="font-bold text-gray-50">番剧详情</h2>
-          <button @click="closeDetail()" aria-label="关闭详情" class="btn-soft h-11 w-11 shrink-0 rounded-full">✕</button>
+          <button @click="closeDetail()" aria-label="关闭详情" class="btn-icon"><UaIcon name="close" /></button>
         </header>
         <div v-if="detailLoading" class="p-10 text-center text-gray-400">
           <div class="sakura-spinner mb-4" aria-hidden="true"></div>
@@ -105,7 +105,7 @@
               </div>
 
               <button @click="toggleFollow" :disabled="followBusy.has(detailData.subject.id)" class="btn-outline mb-4 mr-3 min-h-[44px] px-4 text-sm">{{ detailData.is_followed ? '取消追番（保留记录）' : '追番' }}</button>
-              <button @click="chooseDanmakuSource" class="btn-primary mb-4 min-h-[44px] px-4 text-sm">💬 选择／更换 B 站弹幕</button>
+              <button @click="chooseDanmakuSource" class="btn-outline mb-4 min-h-[44px] px-4 text-sm"><UaIcon name="message" /> 选择／更换 B 站弹幕</button>
 
               <!-- 剧集列表预览 -->
               <div>
@@ -125,7 +125,7 @@
                     <!-- 磁力链接指示器 -->
                     <div v-if="detailData.episode_magnets && detailData.episode_magnets[ep.sort]" 
                          class="absolute top-0.5 right-0.5 w-1.5 h-1.5 bg-blue-400 rounded-full shadow-sm"></div>
-                    <span v-if="watched(ep)" aria-label="已观看" class="absolute left-1 top-0 text-xs">✓</span>
+                    <span v-if="watched(ep)" aria-label="已观看" class="absolute left-1 top-0 text-xs"><UaIcon name="check" class="h-3 w-3" /></span>
                     <span v-if="downloaded(ep)" aria-label="已下载" class="absolute bottom-0 right-1 text-xs">↓</span>
                   </button>
                   <button @click="episodeAction = ep" :aria-label="`第 ${ep.sort} 集操作`" class="rounded-xl bg-gray-800 px-1 text-gray-300 hover:text-pink-400">⋯</button>
@@ -159,7 +159,7 @@
               @click="searchMagnetList" 
               class="btn-primary min-h-[44px] px-6 py-2"
             >
-              {{ magnetSearching ? '重新搜索' : '🔍 搜索' }}
+              <UaIcon name="search" /> {{ magnetSearching ? '重新搜索' : '搜索' }}
             </button>
           </div>
         </div>
@@ -191,9 +191,9 @@
                   <h3 class="text-gray-50 font-medium mb-2 break-words">{{ item.title }}</h3>
                   <p v-if="item.match_warning" class="mb-2 text-sm text-amber-300">{{ item.match_warning }}</p>
                   <div class="flex flex-wrap gap-3 text-xs text-gray-400">
-                    <span>📦 {{ item.size }}</span>
-                    <span>👤 {{ item.source }}</span>
-                    <span>📅 {{ item.publish_date }}</span>
+                    <span class="chip chip-blue"><UaIcon name="package" /> {{ item.size }}</span>
+                    <span class="chip chip-violet whitespace-normal break-all"><UaIcon name="user" /> {{ item.source }}</span>
+                    <span class="chip chip-muted"><UaIcon name="calendar" /> {{ item.publish_date }}</span>
                   </div>
                 </div>
                 <button class="btn-primary min-h-[44px] shrink-0 self-end px-4 py-2 text-sm sm:ml-4 sm:self-auto">
@@ -210,7 +210,7 @@
       <div class="ua-panel mobile-action-sheet w-full rounded-t-3xl p-4 text-left">
         <div class="mb-4 flex items-center justify-between gap-3">
           <h3 class="min-w-0 truncate text-lg font-bold text-gray-50">第 {{ episodeAction.sort }} 集 {{ episodeAction.name_cn || episodeAction.name }}</h3>
-          <button @click="episodeAction = null" aria-label="关闭剧集操作" class="h-11 w-11 shrink-0 rounded-full bg-gray-700 text-xl">✕</button>
+          <button @click="episodeAction = null" aria-label="关闭剧集操作" class="btn-icon"><UaIcon name="close" /></button>
         </div>
         <p v-if="!available(episodeAction)" class="rounded-xl bg-gray-800 p-3 text-center text-gray-100">暂无已播信息，可手动搜索资源</p>
         <div class="space-y-3">
@@ -226,6 +226,7 @@
 </template>
 
 <script setup>
+import UaIcon from '../components/UaIcon.vue'
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { GetLocalFollows, GetFollowAirings, isWebMode, EventsOn } from '../api';
 import { proxyImg } from '../utils/image';

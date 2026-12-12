@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-3 rounded-2xl border border-pink-400/30 bg-gray-900/40 p-4">
+  <div class="space-y-3 rounded-[1.25rem] border border-gray-700/60 bg-gray-900/40 p-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="chip max-w-full whitespace-normal text-left" :class="account.logged_in ? 'chip-green' : 'chip-muted'">{{ account.logged_in ? `已登录：${account.username || account.user_id}` : configured ? '已有登录信息' : '未登录，可匿名获取公开弹幕' }}</p>
       <div class="flex gap-2">

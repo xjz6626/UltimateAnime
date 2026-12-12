@@ -1,7 +1,7 @@
 <template>
   <div class="p-4 sm:p-6">
     <div class="mb-5 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-2"><span aria-hidden="true" class="text-2xl">🚀</span><h1 class="page-title">下载任务</h1></div>
+      <div class="flex items-center gap-2"><h1 class="page-title"><UaIcon name="download" /> <span class="text-anime-gradient">下载任务</span></h1></div>
       <button @click="refresh" class="btn-outline">刷新</button>
     </div>
     <p v-if="error" role="alert" class="mb-4 text-red-500">{{ error }}</p>
@@ -37,6 +37,7 @@
   </div>
 </template>
 <script setup>
+import UaIcon from '../components/UaIcon.vue'
 import { ref, onMounted, onUnmounted } from 'vue';
 import { GetDownloadTasks, RetryDownload, PauseDownload, CancelDownload, RefreshEpisodeDanmaku, PlayLocalEpisode, EventsOn, isWebMode, isEventStreamConnected } from '../api.js';
 const tasks = ref([]), error = ref(''), busy = ref({}), loadError = ref(''), loading = ref(true);

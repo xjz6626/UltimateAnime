@@ -235,7 +235,36 @@ html[data-theme='light'] .sakura-petal { opacity: 0.7; }
         border: 1px solid rgb(244 80 156 / .45);
     }
     .btn-outline:hover:not(:disabled) { background: rgb(244 80 156 / .14); }
-    .btn-primary:disabled, .btn-soft:disabled, .btn-outline:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-danger {
+        display: inline-flex; align-items: center; justify-content: center; gap: .35rem;
+        border-radius: .9rem; font-weight: 700;
+        color: #fff; background: #e11d48; border: 1px solid #e11d48;
+        transition: filter .15s, transform .15s;
+    }
+    .btn-danger:hover:not(:disabled) { filter: brightness(1.08); }
+    /* 圆形图标按钮（关闭等），保证 44px 点击区域 */
+    .btn-icon {
+        display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+        width: 2.75rem; height: 2.75rem; border-radius: 999px;
+        color: rgb(var(--g-200));
+        background: rgb(var(--g-700) / .55);
+        border: 1px solid rgb(var(--g-600) / .45);
+        transition: color .15s, border-color .15s, background-color .15s;
+    }
+    .btn-icon:hover:not(:disabled) { color: rgb(var(--g-50)); border-color: rgb(255 119 183 / .6); }
+    .btn-icon .ua-icon { width: 1.25rem; height: 1.25rem; }
+    .btn-primary:disabled, .btn-soft:disabled, .btn-outline:disabled, .btn-danger:disabled, .btn-icon:disabled { opacity: .5; cursor: not-allowed; }
+
+    /* 统一图标（UaIcon）：默认随文字大小，颜色继承 currentColor */
+    .ua-icon { display: inline-block; width: 1.15em; height: 1.15em; flex-shrink: 0; vertical-align: -0.2em; }
+
+    /* 区块标题（设置页分组、卡片内小标题） */
+    .section-title {
+        display: flex; align-items: center; gap: .5rem;
+        margin-bottom: 1rem; font-size: 1.0625rem; font-weight: 800; color: rgb(var(--g-50));
+    }
+    .section-title > .ua-icon { color: rgb(var(--accent-text)); width: 1.25rem; height: 1.25rem; }
+    .page-title > .ua-icon { color: rgb(var(--accent-text)); width: 1.5rem; height: 1.5rem; }
 
     /* 输入框 */
     .ua-input {
