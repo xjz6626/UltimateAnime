@@ -6,7 +6,8 @@ import { followBusy, followRevision, toggleSubjectFollow } from './useFollowTogg
 
 // Shared by both pages: each async operation owns a particular detail object.
 // Closing/reopening invalidates requests even when the same subject is selected.
-export function useAnimeDetail(onOpen = () => {}, onCollectionChange = () => {}) {
+// options.autoFollow (backlog page): follow the subject automatically before downloading or choosing a resource.
+export function useAnimeDetail(onOpen = () => {}, onCollectionChange = () => {}, { autoFollow = false } = {}) {
   const operationMessage = ref('');
   const selectedItem = ref(null), detailData = ref(null), detailLoading = ref(false), detailError = ref('');
   const showMagnetPicker = ref(false), episodeAction = ref(null), magnetPickerEp = ref(null), magnetSearchKeyword = ref('');
@@ -21,9 +22,10 @@ export function useAnimeDetail(onOpen = () => {}, onCollectionChange = () => {})
   const advanceWatched = id => watchedRevisions.set(id, watchedRevision(id) + 1);
   const current = (detail) => detail && detailData.value === detail && !!selectedItem.value;
   const closeMagnetPicker = () => { showMagnetPicker.value = false; };
-  const closeDetail = () => { generation++; cancelPreparation(); selectedItem.value = null; detailData.value = null; detailLoading.value = false; showMagnetPicker.value = false; episodeAction.value = null; cancel(); };
+  const closeDetail = () => { generation++; cancelPreparation(); selectedItem.value = null; detailData.value = null; detailLoading.value = false; showMagnetPicker.value = false; episodeAction.value = null; cancel(); closeSeasonPlan(); };
   const showDetail = async (item) => {
     closeDetail();
+    if (autoFollow) operationMessage.value = '';
     const request = ++generation;
     const id = item.subject_id || item.id;
     selectedItem.value = item; detailLoading.value = true; detailError.value = ''; operationMessage.value = '';
@@ -53,6 +55,7 @@ export function useAnimeDetail(onOpen = () => {}, onCollectionChange = () => {})
     event.preventDefault();
     if (danmakuPicker.value) finishDanmakuPicker(null);
     else if (episodeAction.value) episodeAction.value = null;
+    else if (showSeasonPlan.value) closeSeasonPlan();
     else if (showMagnetPicker.value) closeMagnetPicker();
     else closeDetail();
   };
@@ -118,15 +121,42 @@ export function useAnimeDetail(onOpen = () => {}, onCollectionChange = () => {})
     const detail = detailData.value, ep = magnetPickerEp.value;
     if (current(detail) && ep) await search(detail.subject.id, ep.sort, magnetSearchKeyword.value);
   };
+  // Backlog mode: downloading or picking a resource implies following the subject.
+  const ensureFollowed = async (detail) => {
+    if (detail.is_followed) return true;
+    const subject = detail.subject;
+    try {
+      await toggleSubjectFollow(
+        { id: subject.id, name: subject.name, name_cn: subject.name_cn, images: subject.images, air_date: subject.date },
+        false,
+        async target => {
+          detail.is_followed = target;
+          operationMessage.value = '已加入我的追番，方便补完后续';
+          await onCollectionChange();
+        });
+    } catch (error) {
+      if (!detail.is_followed) { alert('自动追番失败: ' + error); return false; }
+    }
+    if (!current(detail)) return false;
+    if (!detail.is_followed) { alert('正在处理追番，请稍后再试'); return false; }
+    return true;
+  };
   const openMagnetPicker = async (ep) => {
-    if (!detailData.value?.is_followed) { alert('请先追番，再选择资源'); return; }
+    if (!detailData.value?.is_followed) {
+      const detail = detailData.value;
+      if (!autoFollow || !detail) { alert('请先追番，再选择资源'); return; }
+      if (!await ensureFollowed(detail)) return;
+    }
     magnetPickerEp.value = ep; magnetSearchKeyword.value = ''; showMagnetPicker.value = true;
     await searchMagnetList();
   };
   const startEpisodeDownload = async (ep) => {
     const detail = detailData.value;
     if (!current(detail)) return;
-    if (!detail.is_followed) { alert('请先追番，再下载这一集'); return; }
+    if (!detail.is_followed) {
+      if (!autoFollow) { alert('请先追番，再下载这一集'); return; }
+      if (!await ensureFollowed(detail)) return;
+    }
     const key = `${detail.subject.id}:${ep.sort}`;
     const signal = preparation.signal;
     const active = () => !signal.aborted && current(detail);
@@ -218,7 +248,76 @@ export function useAnimeDetail(onOpen = () => {}, onCollectionChange = () => {})
       });
     } catch (error) { alert(String(error)); }
   };
-  return { operationMessage, toggleFollow, followBusy, chooseDanmakuSource, closeMagnetPicker, selectedItem, detailData, detailLoading, detailError, showDetail, closeDetail,
+  // One-click season fill: each aired, missing episode gets its own single-episode resource.
+  const showSeasonPlan = ref(false), seasonPlan = ref(null), seasonBusy = ref(false), seasonSelected = ref([]), seasonWatched = ref([]);
+  let stopSeason;
+  function closeSeasonPlan() { showSeasonPlan.value = false; seasonPlan.value = null; seasonSelected.value = []; seasonWatched.value = []; }
+  onUnmounted(() => stopSeason?.());
+  const missingEpisodes = detail => (detail.episodes || []).filter(ep => ep.sort > 0 && !downloaded(ep, detail) && available(ep, detail));
+  const toggleSeasonEpisode = sort => {
+    seasonSelected.value = seasonSelected.value.includes(sort)
+      ? seasonSelected.value.filter(v => v !== sort)
+      : [...seasonSelected.value, sort].sort((a, b) => a - b);
+  };
+  const selectAllSeason = all => { seasonSelected.value = all ? [...seasonPlan.value.episodes] : []; };
+  // Paused tasks that already own a cloud copy resume without a new offline submission.
+  const seasonNeeded = () => seasonSelected.value.filter(sort => !seasonPlan.value.reusable_episodes.includes(sort)).length;
+  const openSeasonPlan = async () => {
+    const detail = detailData.value;
+    if (!current(detail) || seasonBusy.value) return;
+    if (!detail.is_followed) {
+      if (!autoFollow) { alert('请先追番，再一键补全'); return; }
+      if (!await ensureFollowed(detail)) return;
+    }
+    const missing = missingEpisodes(detail);
+    const episodes = missing.filter(ep => !watched(ep, detail)).map(ep => ep.sort);
+    if (!episodes.length) { alert(missing.length ? '未下载的已播集都已标记看过' : '已播出的集都已下载'); return; }
+    seasonBusy.value = true;
+    try {
+      const plan = await api.PrepareSeasonDownload(detail.subject.id, episodes);
+      if (!current(detail)) return;
+      seasonPlan.value = plan; seasonSelected.value = [...plan.episodes];
+      seasonWatched.value = missing.filter(ep => watched(ep, detail)).map(ep => ep.sort);
+      showSeasonPlan.value = true;
+    } catch (err) { if (current(detail)) alert('检查失败: ' + err); }
+    finally { seasonBusy.value = false; }
+  };
+  const confirmSeason = async () => {
+    const detail = detailData.value, plan = seasonPlan.value;
+    if (!current(detail) || !plan?.can_start || !seasonSelected.value.length || seasonBusy.value) return;
+    seasonBusy.value = true;
+    const id = detail.subject.id;
+    let finished = false;
+    stopSeason?.();
+    const stops = [
+      api.EventsOn('season-download-progress', data => {
+        if (data.subject_id === id && !finished && current(detail)) operationMessage.value = `一键补全：正在找资源 ${data.done}/${data.total}`;
+      }),
+      api.EventsOn('season-download-done', data => {
+        if (data.subject_id !== id) return;
+        finished = true; stopSeason?.();
+        if (!current(detail)) return;
+        const failed = data.failed || [];
+        operationMessage.value = failed.length
+          ? `一键补全：${data.queued} 集已加入下载队列，${failed.length} 集未能开始（${failed.join('；')}）`
+          : `一键补全：${data.queued} 集已加入下载队列`;
+      }),
+    ];
+    stopSeason = () => { stops.forEach(stop => stop()); stopSeason = undefined; };
+    try {
+      const result = await api.StartSeasonDownload(id, [...seasonSelected.value]);
+      if (result === 'Started') { closeSeasonPlan(); if (!finished && current(detail)) operationMessage.value = '一键补全已开始，正在逐集找资源…'; }
+      else {
+        stopSeason?.();
+        if (result === 'Existing') { closeSeasonPlan(); if (current(detail)) operationMessage.value = '这部番的一键补全正在进行'; }
+        else alert(result);
+      }
+    } catch (err) { stopSeason?.(); if (current(detail)) alert('开始一键补全失败: ' + err); }
+    finally { seasonBusy.value = false; }
+  };
+  return { showSeasonPlan, seasonPlan, seasonBusy, seasonSelected, seasonWatched, seasonNeeded, toggleSeasonEpisode, selectAllSeason,
+    openSeasonPlan, closeSeasonPlan, confirmSeason,
+    operationMessage, toggleFollow, followBusy, chooseDanmakuSource, closeMagnetPicker, selectedItem, detailData, detailLoading, detailError, showDetail, closeDetail,
     showMagnetPicker, episodeAction, magnetPickerEp, magnetSearchKeyword, magnetSearching, magnetCandidates, magnetSearchError,
     getEpisodeClass, available, downloaded, watched, searchMagnetList, selectMagnet, handleEpisodeTap, handleEpisodeContext,
     handleEpisodeDelete, downloadSelectedEpisode, restartSelectedEpisode, markSelectedEpisode, searchSelectedEpisode };

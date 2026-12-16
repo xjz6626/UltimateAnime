@@ -28,6 +28,9 @@
         <router-link to="/discovery" class="nav-item group" active-class="active">
           <UaIcon name="sparkles" class="nav-icon" /><span class="font-medium">当季新番</span>
         </router-link>
+        <router-link to="/backlog" class="nav-item group" active-class="active">
+          <UaIcon name="search" class="nav-icon" /><span class="font-medium">补番</span>
+        </router-link>
         <router-link to="/downloads" class="nav-item group" active-class="active">
           <UaIcon name="download" class="nav-icon" /><span class="font-medium">下载任务</span>
         </router-link>
@@ -79,12 +82,15 @@
       </router-view>
     </main>
 
-    <nav v-if="isWebMode()" class="mobile-nav grid shrink-0 grid-cols-4 border-t border-gray-700/40 bg-gray-950/80 backdrop-blur-md lg:hidden" aria-label="主导航">
+    <nav v-if="isWebMode()" class="mobile-nav grid shrink-0 grid-cols-5 border-t border-gray-700/40 bg-gray-950/80 backdrop-blur-md lg:hidden" aria-label="主导航">
       <router-link to="/" class="mobile-nav-item" active-class="active">
         <UaIcon name="sakura" class="h-6 w-6" /><span>追番</span>
       </router-link>
       <router-link to="/discovery" class="mobile-nav-item" active-class="active">
         <UaIcon name="sparkles" class="h-6 w-6" /><span>新番</span>
+      </router-link>
+      <router-link to="/backlog" class="mobile-nav-item" active-class="active">
+        <UaIcon name="search" class="h-6 w-6" /><span>补番</span>
       </router-link>
       <router-link to="/downloads" class="mobile-nav-item" active-class="active">
         <UaIcon name="download" class="h-6 w-6" /><span>任务</span>

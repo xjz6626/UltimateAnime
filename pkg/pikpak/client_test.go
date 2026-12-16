@@ -39,6 +39,35 @@ func TestRequestRejectsAPIErrorOnHTTP200(t *testing.T) {
 	}
 }
 
+func TestGetQuotaContextAndStorageFull(t *testing.T) {
+	for _, tc := range []struct {
+		body         string
+		limit, usage int64
+		full         bool
+	}{
+		{`{"quota":{"limit":"100","usage":"100"}}`, 100, 100, true},
+		{`{"quota":{"limit":100,"usage":20}}`, 100, 20, false},
+	} {
+		client := NewPikPakClient("test", "pass", "")
+		client.Client.SetTransport(mockTransport(func(req *http.Request) (*http.Response, error) { return jsonResponse(req, 200, tc.body), nil }))
+		limit, usage, err := client.GetQuotaContext(context.Background())
+		if err != nil || limit != tc.limit || usage != tc.usage {
+			t.Fatalf("quota=(%d,%d), err=%v", limit, usage, err)
+		}
+		full, err := client.IsStorageFullContext(context.Background())
+		if err != nil || full != tc.full {
+			t.Fatalf("full=%v, err=%v", full, err)
+		}
+	}
+	client := NewPikPakClient("test", "pass", "")
+	client.Client.SetTransport(mockTransport(func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, 200, `{"quota":{"limit":100}}`), nil
+	}))
+	if _, _, err := client.GetQuotaContext(context.Background()); err == nil {
+		t.Fatal("missing usage was accepted")
+	}
+}
+
 func TestRequestLimitsAuthenticationRetry(t *testing.T) {
 	client := NewPikPakClient("test@example.com", "password", "")
 	driveCalls := 0

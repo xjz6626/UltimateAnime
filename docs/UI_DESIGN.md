@@ -142,6 +142,14 @@
 
 - `.day-sticker`：星期贴纸，随机微倾斜；`.is-active` 渐变实心，`.is-today` 右上黄色星点。
 
+### 补番页与 AnimeDetailDialogs
+
+- `views/Backlog.vue`（路由 `/backlog`，侧栏与移动端导航「补番」，图标 `search`）：用 `SearchBangumi` 搜索老番，结果卡片沿用 Discovery 的样式（`ua-card ua-card-hover`、`chip-*`、`proxyImg` + `onImgError`），支持相关度 / 评分 / 年份排序；最近 8 条搜索词存于 localStorage（`ua-backlog-history`），显示为可点击的 chip。
+- 详情弹窗内可直接下载和播放：`useAnimeDetail(undefined, refresh, { autoFollow: true })`。下载、搜索磁力前若未追番，会先自动 `FollowLocal` 并提示「已加入我的追番，方便补完后续」；不传第三个参数时行为与原来完全一致。
+- `components/AnimeDetailDialogs.vue`：番剧详情、磁力选择、剧集操作、一键补全确认四个弹窗，prop `detail` 传入 `useAnimeDetail()` 的返回值。目前只有补番页使用，Home / Discovery 仍保留各自的内联模板。
+- 一键补全已播集：详情页按钮「一键补全已播集」（`btn-outline`，与「选择／更换 B 站弹幕」并排）。`openSeasonPlan` 取已播出、未下载且未标记看过的集调用 `PrepareSeasonDownload`，确认弹窗（`z-[60]`、`ua-panel`、`max-w-lg`）把要补的集显示为可切换按钮（`aria-pressed`，选中 `btn-primary`、未选 `btn-soft`，附「全选」「全不选」），只提交选中的集；显示已选集数、需要 / 今日剩余离线次数（可续传的集不计）、已看过自动跳过的集、每个账号 `chip`（有余量 `chip-green`，用完 `chip-muted`，格式 `账号 · 剩余/上限`）、跳过的集、`reason`（`text-red-400`）和 `warnings`（`text-amber-300`）。`can_start` 为假时「开始补全」禁用。
+- 确认后调用 `StartSeasonDownload`，后端逐集自动找单集资源并加入下载队列；进度通过 `season-download-progress`、结果通过 `season-download-done` 事件推送，显示在 `operationMessage`（「正在找资源 3/12」「N 集已加入下载队列，M 集未能开始（原因）」）。每集占 1 次 PikPak 离线次数（每账号约 3 次/天，按本机记录估算），不提供整季合集：免费账号云盘仅 6 GB，放不下 12 集合集。
+
 ## 7. 图标
 
 实现：`src/components/icons.js`（图标数据）+ `src/components/UaIcon.vue`（渲染）。

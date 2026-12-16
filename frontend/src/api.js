@@ -27,6 +27,7 @@ export const GetBangumiCalendar = () => invoke('GetBangumiCalendar');
 export const GetLocalFollows = () => invoke('GetLocalFollowsChecked');
 export const GetFollowAirings = () => invoke('GetFollowAirings');
 export const GetAnimeDetail = (id) => invoke('GetAnimeDetail', id);
+export const SearchBangumi = (keyword) => invoke('SearchBangumi', keyword);
 export const FollowLocal = (item) => invoke('FollowLocal', item);
 export const UnfollowLocal = (id) => invoke('UnfollowLocal', id);
 export const ToggleEpisodeWatched = (id, episode) => invoke('ToggleEpisodeWatched', id, episode);
@@ -34,6 +35,8 @@ export const SearchEpisodeMagnet = (id, episode) => invoke('SearchEpisodeMagnet'
 export const SearchEpisodeMagnetList = (id, episode, keywords) => invoke('SearchEpisodeMagnetList', id, episode, keywords);
 export const SaveEpisodeMagnet = (id, episode, magnet) => invoke('SaveEpisodeMagnet', id, episode, magnet);
 export const DownloadEpisode = (id, episode, magnet) => invoke('DownloadEpisode', id, episode, magnet);
+export const PrepareSeasonDownload = (id, episodes) => invoke('PrepareSeasonDownload', id, episodes);
+export const StartSeasonDownload = (id, episodes) => invoke('StartSeasonDownload', id, episodes);
 export const PlayMagnet = (magnet) => invoke('PlayMagnet', magnet);
 export const PlayLocalEpisode = (id, episode) => invoke('PlayLocalEpisode', id, episode);
 export const GetEmbeddedPlayback = () => invoke('GetEmbeddedPlayback');

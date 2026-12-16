@@ -363,6 +363,12 @@ func (a *App) webCallContext(ctx context.Context, method string, args []json.Raw
 			return nil, err
 		}
 		return a.GetAnimeDetail(id)
+	case "SearchBangumi":
+		var keyword string
+		if err := webArgs(args, &keyword); err != nil {
+			return nil, err
+		}
+		return a.SearchBangumi(keyword)
 	case "FollowLocal":
 		var item bangumi.Subject
 		if err := webArgs(args, &item); err != nil {
@@ -405,6 +411,20 @@ func (a *App) webCallContext(ctx context.Context, method string, args []json.Raw
 			return nil, err
 		}
 		return a.searchEpisodeMagnetListStream(ctx, id, episode, keywords, requestID)
+	case "PrepareSeasonDownload":
+		var id int
+		var episodes []float64
+		if err := webArgs(args, &id, &episodes); err != nil {
+			return nil, err
+		}
+		return a.PrepareSeasonDownload(id, episodes)
+	case "StartSeasonDownload":
+		var id int
+		var episodes []float64
+		if err := webArgs(args, &id, &episodes); err != nil {
+			return nil, err
+		}
+		return a.StartSeasonDownload(id, episodes), nil
 	case "CancelEpisodeMagnetSearch":
 		var requestID string
 		if err := webArgs(args, &requestID); err != nil {

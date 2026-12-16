@@ -80,6 +80,7 @@ type App struct {
 	stateMu               sync.RWMutex
 	currentAccountIndex   int               // 当前使用的账号索引
 	blockedAccounts       map[string]string // 账号封禁状态 map[username]date (YYYY-MM-DD)
+	offlineUsageMemory    offlineUsageData
 }
 
 type bangumiCacheEntry[T any] struct {
@@ -435,6 +436,10 @@ func (a *App) GetBangumiCalendar() ([]bangumi.CalendarItem, error) {
 
 // SearchBangumi 搜索番剧信息
 func (a *App) SearchBangumi(keyword string) ([]bangumi.Subject, error) {
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		return []bangumi.Subject{}, nil
+	}
 	fmt.Printf("🔍 [Bangumi] 搜索番剧: %s\n", keyword)
 	return a.bangumiClient.SearchSubject(keyword)
 }
@@ -877,6 +882,14 @@ func (a *App) createOfflineTask(ctx context.Context, client *pikpak.PikPakClient
 		accountCount = 1
 	}
 	for accountAttempt := 0; accountAttempt < accountCount; accountAttempt++ {
+		// Local bookkeeping says today's submissions are spent: move on instead of wasting a request.
+		if accountAttempt < accountCount-1 && switchAccount != nil && a.offlineRemaining(client.Username) <= 0 {
+			a.Log("INFO", fmt.Sprintf("账号 %s 今日离线次数已用完，切换账号", client.Username))
+			if nextClient, switchErr := switchAccount(); switchErr == nil && nextClient != nil {
+				client = nextClient
+				continue
+			}
+		}
 		release, usageErr := a.usePikPakAccount(client.Username)
 		if usageErr != nil {
 			return nil, nil, usageErr
@@ -896,6 +909,7 @@ func (a *App) createOfflineTask(ctx context.Context, client *pikpak.PikPakClient
 			a.Log("INFO", fmt.Sprintf("正在通过账号 %s 添加离线任务", client.Username))
 			task, err := client.OfflineDownloadContext(ctx, magnet, "", "")
 			if err == nil {
+				a.recordOfflineSubmit(client.Username)
 				if retain != nil {
 					retain(release)
 					retained = true

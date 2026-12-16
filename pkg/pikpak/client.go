@@ -295,9 +295,21 @@ func (d *PikPakClient) IsStorageFull() (bool, error) {
 }
 
 func (d *PikPakClient) IsStorageFullContext(ctx context.Context) (bool, error) {
-	body, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/about", http.MethodGet, nil, nil)
+	limit, usage, err := d.GetQuotaContext(ctx)
 	if err != nil {
 		return false, err
+	}
+	return limit > 0 && usage >= limit, nil
+}
+
+func (d *PikPakClient) GetQuota() (int64, int64, error) {
+	return d.GetQuotaContext(context.Background())
+}
+
+func (d *PikPakClient) GetQuotaContext(ctx context.Context) (limit, usage int64, err error) {
+	body, err := d.requestContext(ctx, "https://api-drive.mypikpak.com/drive/v1/about", http.MethodGet, nil, nil)
+	if err != nil {
+		return 0, 0, err
 	}
 	var result struct {
 		Quota struct {
@@ -306,7 +318,7 @@ func (d *PikPakClient) IsStorageFullContext(ctx context.Context) (bool, error) {
 		} `json:"quota"`
 	}
 	if err := json.Unmarshal(body, &result); err != nil {
-		return false, err
+		return 0, 0, err
 	}
 	parseQuota := func(raw json.RawMessage) (int64, error) {
 		if len(raw) == 0 {
@@ -314,15 +326,15 @@ func (d *PikPakClient) IsStorageFullContext(ctx context.Context) (bool, error) {
 		}
 		return strconv.ParseInt(strings.Trim(string(raw), `"`), 10, 64)
 	}
-	limit, err := parseQuota(result.Quota.Limit)
+	limit, err = parseQuota(result.Quota.Limit)
 	if err != nil {
-		return false, err
+		return 0, 0, err
 	}
-	usage, err := parseQuota(result.Quota.Usage)
+	usage, err = parseQuota(result.Quota.Usage)
 	if err != nil {
-		return false, err
+		return 0, 0, err
 	}
-	return limit > 0 && usage >= limit, nil
+	return limit, usage, nil
 }
 
 func (d *PikPakClient) GetDownloadUrl(fileID string) (string, error) {

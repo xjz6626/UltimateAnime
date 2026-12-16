@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"UltimateAnime/pkg/bangumi"
 	"UltimateAnime/pkg/config"
 )
 
@@ -320,6 +322,34 @@ func TestWebImageURLAllowlist(t *testing.T) {
 		u, err := url.Parse(test.address)
 		if err != nil || webImageURLAllowed(u) != test.allowed {
 			t.Errorf("allowlist for %s: got %v, parse error %v", test.address, webImageURLAllowed(u), err)
+		}
+	}
+}
+
+func TestWebRPCSearchBangumiValidation(t *testing.T) {
+	a := &App{webEvents: newWebEventHub()}
+	// Blank keywords return an empty list without touching the Bangumi client (nil here).
+	for _, keyword := range []string{"", "   ", " \t "} {
+		raw, err := json.Marshal(keyword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := a.webCall("SearchBangumi", []json.RawMessage{raw})
+		if err != nil {
+			t.Fatalf("keyword %q: %v", keyword, err)
+		}
+		list, ok := result.([]bangumi.Subject)
+		if !ok || list == nil || len(list) != 0 {
+			t.Fatalf("keyword %q: want empty non-nil list, got %#v", keyword, result)
+		}
+	}
+	for i, args := range [][]json.RawMessage{
+		nil,
+		{json.RawMessage(`"a"`), json.RawMessage(`"b"`)},
+		{json.RawMessage(`123`)},
+	} {
+		if _, err := a.webCall("SearchBangumi", args); err == nil {
+			t.Fatalf("case %d: expected an argument error", i)
 		}
 	}
 }
