@@ -53,3 +53,9 @@ frontend/.tpl/
 .*.json-*
 *.backeup*
 *.bakeup*
+
+# Local backups and per-machine PikPak quota state
+*.exe.bak-*
+build/.icon-backup/
+pikpak_offline_usage.json
+pikpak_offline_usage.json.bak
